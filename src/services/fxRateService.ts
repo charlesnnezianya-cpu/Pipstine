@@ -1,0 +1,95 @@
+import { CurrencyRateRecord } from '../domain/types.ts';
+
+const ALLOWLISTED_FX_HOSTS = new Set(['api.frankfurter.app']);
+
+/**
+ * Fetches delayed ECB reference FX rates from allowlisted api.frankfurter.app.
+ * Returns an explicit unavailable reason for unsupported pairs (such as NGN)
+ * instead of fabricating conversion rates.
+ */
+export async function fetchDelayedFxRate(
+  fromCurrency: string,
+  toCurrency: string
+): Promise<
+  | { ok: true; rate: CurrencyRateRecord }
+  | { ok: false; reason: string }
+> {
+  const from = fromCurrency.trim().toUpperCase();
+  const to = toCurrency.trim().toUpperCase();
+
+  if (!/^[A-Z]{3,5}$/.test(from) || !/^[A-Z]{3,5}$/.test(to)) {
+    return { ok: false, reason: 'Invalid currency code format.' };
+  }
+
+  if (from === to) {
+    return {
+      ok: true,
+      rate: {
+        fromCurrency: from,
+        toCurrency: to,
+        rate: '1',
+        provider: 'Exact identity (1:1)',
+        sourceMode: 'identity',
+        timestamp: new Date().toISOString(),
+      },
+    };
+  }
+
+  const targetUrl = new URL('https://api.frankfurter.app/latest');
+  targetUrl.searchParams.set('from', from);
+  targetUrl.searchParams.set('to', to);
+
+  if (
+    !ALLOWLISTED_FX_HOSTS.has(targetUrl.hostname) ||
+    targetUrl.protocol !== 'https:'
+  ) {
+    return { ok: false, reason: 'Blocked FX provider host.' };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const response = await fetch(targetUrl.toString(), {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    clearTimeout(timer);
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        reason: `ECB reference feed does not publish ${from} → ${to} (HTTP ${response.status}). Enter a manual conversion rate.`,
+      };
+    }
+
+    const data = (await response.json()) as {
+      date?: string;
+      rates?: Record<string, number>;
+    };
+
+    const rawRate = data.rates?.[to];
+    if (typeof rawRate !== 'number' || !Number.isFinite(rawRate) || rawRate <= 0) {
+      return {
+        ok: false,
+        reason: `Pair ${from} → ${to} is unavailable in the ECB reference feed. Enter a manual rate.`,
+      };
+    }
+
+    return {
+      ok: true,
+      rate: {
+        fromCurrency: from,
+        toCurrency: to,
+        rate: String(rawRate),
+        provider: `ECB Reference Rate (${data.date ?? 'latest'})`,
+        sourceMode: 'delayed_api',
+        timestamp: new Date().toISOString(),
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      reason: `Could not reach external FX feed for ${from} → ${to}. Enter a manual conversion rate.`,
+    };
+  }
+}
