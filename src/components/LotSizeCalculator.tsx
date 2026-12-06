@@ -6,8 +6,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  ConfirmedInstrumentSpecs,
   LotCalculationInput,
   LotCalculationResult,
+  ValueProvenanceLabel,
 } from '../domain/types.ts';
 import { calculateLotSize } from '../engine/calculator.ts';
 import { getRequiredConversionPair } from '../engine/currency.ts';
@@ -19,6 +21,15 @@ import {
 import { PairSelector } from './PairSelector.tsx';
 
 const RISK_PRESETS = ['0.5', '1', '1.5', '2'];
+
+const EMPTY_CONFIRMED_SPECS: ConfirmedInstrumentSpecs = {
+  contractSize: '',
+  pipSize: '',
+  tickSize: '',
+  volumeStep: '',
+  minVolume: '',
+  confirmed: false,
+};
 
 const INITIAL_INPUT: LotCalculationInput = {
   accountBalance: '10000',
@@ -32,7 +43,20 @@ const INITIAL_INPUT: LotCalculationInput = {
   riskPercent: '1',
   fixedRiskAmount: '100',
   quoteToAccountRate: null,
+  confirmedSpecs: null,
 };
+
+function provenanceTextClass(label: ValueProvenanceLabel): string {
+  switch (label) {
+    case 'Verified':
+      return 'text-emerald-400';
+    case 'User-confirmed':
+      return 'text-blue-400';
+    case 'Estimated':
+    case 'User-provided estimate':
+      return 'text-amber-300';
+  }
+}
 
 export function LotSizeCalculator() {
   const [input, setInput] = useState<LotCalculationInput>(INITIAL_INPUT);
@@ -42,6 +66,8 @@ export function LotSizeCalculator() {
   const [rateNotice, setRateNotice] = useState<string | null>(null);
 
   const selectedInstrument = getInstrumentById(input.instrumentId);
+  const requiresSpecConfirmation =
+    selectedInstrument?.verificationState === 'requires_confirmation';
 
   const requiredConversionPair = selectedInstrument
     ? getRequiredConversionPair({
@@ -52,6 +78,12 @@ export function LotSizeCalculator() {
       })
     : null;
 
+  const accountDiffersFromQuote = Boolean(
+    selectedInstrument &&
+      input.accountCurrency.toUpperCase() !==
+        selectedInstrument.quoteCurrency.toUpperCase()
+  );
+
   const updateField = <K extends keyof LotCalculationInput>(
     key: K,
     value: LotCalculationInput[K]
@@ -60,11 +92,33 @@ export function LotSizeCalculator() {
     if (result !== null) setIsDirtySinceCalc(true);
   };
 
+  const updateConfirmedSpecField = <K extends keyof ConfirmedInstrumentSpecs>(
+    key: K,
+    value: ConfirmedInstrumentSpecs[K]
+  ) => {
+    setInput((prev) => {
+      const current = prev.confirmedSpecs ?? { ...EMPTY_CONFIRMED_SPECS };
+      return {
+        ...prev,
+        confirmedSpecs: {
+          ...current,
+          [key]: value,
+        },
+      };
+    });
+    if (result !== null) setIsDirtySinceCalc(true);
+  };
+
   const handlePairChange = (nextPairId: string) => {
+    const nextInst = getInstrumentById(nextPairId);
     setInput((prev) => ({
       ...prev,
       instrumentId: nextPairId,
       quoteToAccountRate: null,
+      confirmedSpecs:
+        nextInst?.verificationState === 'requires_confirmation'
+          ? { ...EMPTY_CONFIRMED_SPECS }
+          : null,
     }));
     setRateNotice(null);
     if (result !== null) setIsDirtySinceCalc(true);
@@ -91,7 +145,7 @@ export function LotSizeCalculator() {
       if (!res.ok) {
         setRateNotice(
           data.error ||
-            `Conversion rate for ${fromCurrency} → ${toCurrency} is unavailable. Enter a manual rate.`
+            `Delayed ECB rate unavailable for ${fromCurrency} → ${toCurrency}. Enter a manual conversion rate.`
         );
         return;
       }
@@ -100,7 +154,9 @@ export function LotSizeCalculator() {
         `Loaded ${fromCurrency} → ${toCurrency} = ${data.rate.rate} (${data.rate.provider}).`
       );
     } catch {
-      setRateNotice('Could not reach FX rate service. Enter a manual conversion rate.');
+      setRateNotice(
+        'Could not reach delayed ECB rate service. Enter a manual conversion rate.'
+      );
     } finally {
       setRateLoading(false);
     }
@@ -119,7 +175,7 @@ export function LotSizeCalculator() {
             fromCurrency,
             toCurrency,
             rate: rawRate,
-            provider: 'Manual input',
+            provider: 'User-provided estimate',
             sourceMode: 'manual',
             timestamp: new Date().toISOString(),
           }
@@ -175,6 +231,8 @@ export function LotSizeCalculator() {
           ? '1.09100'
           : '1.07900';
 
+  const confirmedSpecs = input.confirmedSpecs ?? EMPTY_CONFIRMED_SPECS;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* CALCULATOR FORM */}
@@ -225,10 +283,10 @@ export function LotSizeCalculator() {
         </div>
 
         {/* B. Currency Pair (Searchable Dropdown) */}
-        <div>
+        <div className="space-y-1.5">
           <label
             htmlFor="currency-pair-select"
-            className="block text-xs font-medium text-slate-300 mb-1.5"
+            className="block text-xs font-medium text-slate-300"
           >
             Currency Pair
           </label>
@@ -237,7 +295,145 @@ export function LotSizeCalculator() {
             value={input.instrumentId}
             onChange={handlePairChange}
           />
+          {selectedInstrument && (
+            <p className="text-xs text-slate-400">
+              {selectedInstrument.specificationNote}
+            </p>
+          )}
         </div>
+
+        {/* Gold / Unverified Instrument Specification Confirmation */}
+        {requiresSpecConfirmation && (
+          <div className="p-4 bg-[#12161E] border border-amber-500/30 rounded-lg space-y-3">
+            <div className="flex items-start gap-2 text-xs text-amber-200">
+              <AlertTriangle
+                className="h-4 w-4 text-amber-400 shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <span>
+                {selectedInstrument?.id === 'XAU/USD'
+                  ? 'Gold calculation unavailable until you confirm your trading platform’s contract size, tick size, pip size, and volume increment.'
+                  : 'Contract specifications require confirmation before calculating.'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label
+                  htmlFor="spec-contract-size"
+                  className="block text-xs text-slate-400 mb-1"
+                >
+                  Contract Size (oz)
+                </label>
+                <input
+                  id="spec-contract-size"
+                  type="text"
+                  inputMode="decimal"
+                  value={confirmedSpecs.contractSize}
+                  onChange={(e) =>
+                    updateConfirmedSpecField('contractSize', e.target.value)
+                  }
+                  placeholder="e.g. 100"
+                  className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="spec-pip-size"
+                  className="block text-xs text-slate-400 mb-1"
+                >
+                  Pip Size
+                </label>
+                <input
+                  id="spec-pip-size"
+                  type="text"
+                  inputMode="decimal"
+                  value={confirmedSpecs.pipSize}
+                  onChange={(e) =>
+                    updateConfirmedSpecField('pipSize', e.target.value)
+                  }
+                  placeholder="e.g. 0.10"
+                  className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="spec-tick-size"
+                  className="block text-xs text-slate-400 mb-1"
+                >
+                  Tick Size
+                </label>
+                <input
+                  id="spec-tick-size"
+                  type="text"
+                  inputMode="decimal"
+                  value={confirmedSpecs.tickSize}
+                  onChange={(e) =>
+                    updateConfirmedSpecField('tickSize', e.target.value)
+                  }
+                  placeholder="e.g. 0.01"
+                  className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="spec-volume-step"
+                  className="block text-xs text-slate-400 mb-1"
+                >
+                  Volume Step
+                </label>
+                <input
+                  id="spec-volume-step"
+                  type="text"
+                  inputMode="decimal"
+                  value={confirmedSpecs.volumeStep}
+                  onChange={(e) =>
+                    updateConfirmedSpecField('volumeStep', e.target.value)
+                  }
+                  placeholder="e.g. 0.01"
+                  className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="spec-min-volume"
+                  className="block text-xs text-slate-400 mb-1"
+                >
+                  Min Volume
+                </label>
+                <input
+                  id="spec-min-volume"
+                  type="text"
+                  inputMode="decimal"
+                  value={confirmedSpecs.minVolume}
+                  onChange={(e) =>
+                    updateConfirmedSpecField('minVolume', e.target.value)
+                  }
+                  placeholder="e.g. 0.01"
+                  className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={confirmedSpecs.confirmed}
+                onChange={(e) =>
+                  updateConfirmedSpecField('confirmed', e.target.checked)
+                }
+                className="mt-0.5 rounded border-[#343E52] bg-[#0B0E13] text-blue-600 focus:ring-blue-500"
+              />
+              <span>
+                I confirm these XAU/USD contract size, tick size, pip size, and volume increment values.
+              </span>
+            </label>
+          </div>
+        )}
 
         {/* C. Trade Direction */}
         <div>
@@ -398,33 +594,42 @@ export function LotSizeCalculator() {
           )}
         </div>
 
-        {/* Conditional Conversion Rate Field (only when cross-currency conversion is required) */}
+        {/* Currency Conversion Panel when account currency differs from pip currency */}
         {requiredConversionPair && (
           <div className="pt-4 border-t border-[#222834] space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-300">
                 <ArrowDownUp className="h-3.5 w-3.5" aria-hidden="true" />
-                Conversion Rate ({requiredConversionPair.fromCurrency} →{' '}
+                Conversion Needed ({requiredConversionPair.fromCurrency} →{' '}
                 {requiredConversionPair.toCurrency})
               </span>
-              <button
-                type="button"
-                disabled={rateLoading}
-                onClick={() =>
-                  handleFetchEcbRate(
-                    requiredConversionPair.fromCurrency,
-                    requiredConversionPair.toCurrency
-                  )
-                }
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300 disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`h-3 w-3 ${rateLoading ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                Fetch ECB Rate
-              </button>
+              {requiredConversionPair.toCurrency !== 'NGN' &&
+                requiredConversionPair.fromCurrency !== 'NGN' && (
+                  <button
+                    type="button"
+                    disabled={rateLoading}
+                    onClick={() =>
+                      handleFetchEcbRate(
+                        requiredConversionPair.fromCurrency,
+                        requiredConversionPair.toCurrency
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${rateLoading ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    Fetch Delayed ECB Rate
+                  </button>
+                )}
             </div>
+
+            <p className="text-xs text-slate-400">
+              {requiredConversionPair.toCurrency === 'NGN'
+                ? `Account currency (NGN) differs from pip currency (${requiredConversionPair.fromCurrency}). Enter a verified or manual rate (labeled as user-provided estimate).`
+                : `Account currency (${requiredConversionPair.toCurrency}) differs from pip currency (${requiredConversionPair.fromCurrency}). Fetch the delayed ECB reference rate or enter a manual estimate.`}
+            </p>
 
             <input
               aria-label={`Conversion rate from ${requiredConversionPair.fromCurrency} to ${requiredConversionPair.toCurrency}`}
@@ -442,9 +647,24 @@ export function LotSizeCalculator() {
               className="w-full h-11 px-3.5 bg-[#161B22] border border-[#262D3B] rounded-lg text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
             />
 
-            {rateNotice && (
-              <p className="text-xs text-slate-400">{rateNotice}</p>
+            {input.quoteToAccountRate && (
+              <p className="text-xs text-slate-400">
+                Source: {input.quoteToAccountRate.provider} ·{' '}
+                <span className="font-mono">
+                  {input.quoteToAccountRate.timestamp.slice(0, 19).replace('T', ' ')} UTC
+                </span>
+              </p>
             )}
+
+            {rateNotice && (
+              <p className="text-xs text-slate-300">{rateNotice}</p>
+            )}
+          </div>
+        )}
+
+        {!requiredConversionPair && accountDiffersFromQuote && selectedInstrument && (
+          <div className="text-xs text-slate-400">
+            Account currency ({input.accountCurrency}) differs from pip currency ({selectedInstrument.quoteCurrency}). Conversion rate is derived from Entry Price (1 / Entry) when calculated.
           </div>
         )}
 
@@ -596,18 +816,89 @@ export function LotSizeCalculator() {
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-[#222834] text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
-                  <span>Conversion Rate Used</span>
-                  <span className="font-mono text-slate-300">
-                    1 {out.quoteToAccountRateUsed.fromCurrency} ={' '}
-                    {Number(out.quoteToAccountRateUsed.rate).toPrecision(6)}{' '}
-                    {out.quoteToAccountRateUsed.toCurrency}
-                  </span>
+                {/* Calculation Transparency Table */}
+                <div className="pt-4 border-t border-[#222834] space-y-2.5">
+                  <h3 className="text-xs font-semibold text-slate-200">
+                    Calculation Parameters & Provenance
+                  </h3>
+                  <div className="divide-y divide-[#1C222D] text-xs">
+                    <div className="py-2 flex items-center justify-between gap-2">
+                      <span className="text-slate-400">Contract Size</span>
+                      <div className="text-right">
+                        <span className="font-mono text-slate-100">
+                          {out.transparency.contractSizeUsed}
+                        </span>
+                        <span className="mx-1.5 text-slate-600">·</span>
+                        <span
+                          className={`font-medium ${provenanceTextClass(out.transparency.contractSizeProvenance)}`}
+                        >
+                          {out.transparency.contractSizeProvenance}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="py-2 flex items-center justify-between gap-2">
+                      <span className="text-slate-400">Pip Size</span>
+                      <div className="text-right">
+                        <span className="font-mono text-slate-100">
+                          {out.transparency.pipSizeUsed}
+                        </span>
+                        <span className="mx-1.5 text-slate-600">·</span>
+                        <span
+                          className={`font-medium ${provenanceTextClass(out.transparency.pipSizeProvenance)}`}
+                        >
+                          {out.transparency.pipSizeProvenance}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="py-2 flex items-center justify-between gap-2">
+                      <span className="text-slate-400">Volume Increment</span>
+                      <div className="text-right">
+                        <span className="font-mono text-slate-100">
+                          {out.transparency.volumeStepUsed}
+                        </span>
+                        <span className="mx-1.5 text-slate-600">·</span>
+                        <span
+                          className={`font-medium ${provenanceTextClass(out.transparency.volumeStepProvenance)}`}
+                        >
+                          {out.transparency.volumeStepProvenance}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="py-2 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Conversion Rate</span>
+                        <div className="text-right">
+                          <span className="font-mono text-slate-100">
+                            {out.transparency.conversionRatePair} ={' '}
+                            {Number(out.transparency.conversionRateUsed).toPrecision(6)}
+                          </span>
+                          <span className="mx-1.5 text-slate-600">·</span>
+                          <span
+                            className={`font-medium ${provenanceTextClass(out.transparency.conversionRateProvenance)}`}
+                          >
+                            {out.transparency.conversionRateProvenance}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-400 flex flex-wrap justify-between gap-1">
+                        <span>{out.transparency.conversionRateSource}</span>
+                        <span className="font-mono">
+                          {out.transparency.conversionRateTimestamp
+                            .slice(0, 19)
+                            .replace('T', ' ')}{' '}
+                          UTC
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* Warnings for estimated / unverified / delayed data */}
+            {/* Accuracy & Assumption Warnings (Never Hidden) */}
             {warnings.length > 0 && (
               <div className="pt-3 border-t border-[#222834] space-y-2">
                 {warnings.map((warn, idx) => (

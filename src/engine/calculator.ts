@@ -3,7 +3,9 @@ import {
   InstrumentDefinition,
   LotCalculationInput,
   LotCalculationResult,
+  RateSourceMode,
   ValidationIssue,
+  ValueProvenanceLabel,
 } from '../domain/types.ts';
 import { validateLotCalculation } from './validator.ts';
 
@@ -14,6 +16,18 @@ Decimal.set({
 
 function formatFixed(val: Decimal, decimals: number): string {
   return val.toDecimalPlaces(decimals, Decimal.ROUND_HALF_UP).toFixed(decimals);
+}
+
+function getRateProvenanceLabel(mode: RateSourceMode): ValueProvenanceLabel {
+  switch (mode) {
+    case 'identity':
+    case 'derived_from_entry':
+      return 'Verified';
+    case 'delayed_api':
+      return 'Estimated';
+    case 'manual':
+      return 'User-provided estimate';
+  }
 }
 
 export function calculateLotSize(
@@ -27,6 +41,7 @@ export function calculateLotSize(
   if (
     !validation.canCalculate ||
     !validation.instrument ||
+    !validation.resolvedSpecs ||
     !validation.quoteRate
   ) {
     return {
@@ -39,16 +54,17 @@ export function calculateLotSize(
   }
 
   const inst = validation.instrument;
+  const specs = validation.resolvedSpecs;
   const quoteRate = validation.quoteRate;
 
   const balance = new Decimal(input.accountBalance);
   const entry = new Decimal(input.entryPrice);
   const stopLoss = new Decimal(input.stopLossPrice);
-  const contractSize = new Decimal(inst.contractSize!);
-  const pipSize = new Decimal(inst.pipSize!);
-  const minVolume = new Decimal(inst.minVolume!);
-  const maxVolume = new Decimal(inst.maxVolume!);
-  const volumeStep = new Decimal(inst.volumeStep!);
+  const contractSize = new Decimal(specs.contractSize);
+  const pipSize = new Decimal(specs.pipSize);
+  const minVolume = new Decimal(specs.minVolume);
+  const maxVolume = new Decimal(specs.maxVolume);
+  const volumeStep = new Decimal(specs.volumeStep);
   const quoteToAccount = new Decimal(quoteRate.rate);
 
   // 1. Risk budget in Account Currency
@@ -81,7 +97,6 @@ export function calculateLotSize(
   }
 
   // 4. Raw lot size & strict downward rounding to supported volume increment
-  // Normalize 1e-18 repeating-decimal ULP artifacts before flooring
   const rawUnroundedLots = requestedRiskBudget.div(lossPerLotAccount);
   let steppedLots = rawUnroundedLots
     .div(volumeStep)
@@ -129,7 +144,10 @@ export function calculateLotSize(
     const tp = new Decimal(input.takeProfitPrice);
     const tpPriceDistance = tp.minus(entry).abs();
     const tpPips = tpPriceDistance.div(pipSize);
-    const profit = steppedLots.mul(tpPriceDistance).mul(contractSize).mul(quoteToAccount);
+    const profit = steppedLots
+      .mul(tpPriceDistance)
+      .mul(contractSize)
+      .mul(quoteToAccount);
 
     takeProfitPips = formatFixed(tpPips, 1);
     potentialProfitAccount = formatFixed(profit, 2);
@@ -138,6 +156,10 @@ export function calculateLotSize(
       riskRewardRatio = formatFixed(profit.div(moneyAtRisk), 2);
     }
   }
+
+  const specProvenance: ValueProvenanceLabel = specs.isUserConfirmed
+    ? 'User-confirmed'
+    : 'Estimated';
 
   const hasError = issues.some((i) => i.severity === 'error');
 
@@ -149,7 +171,9 @@ export function calculateLotSize(
     output: {
       recommendedLots: formatFixed(steppedLots, inst.volumePrecision),
       rawUnroundedLots: formatFixed(rawUnroundedLots, 4),
-      positionUnits: positionUnits.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString(),
+      positionUnits: positionUnits
+        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+        .toString(),
       moneyAtRisk: formatFixed(moneyAtRisk, 2),
       actualRiskPercent: formatFixed(actualRiskPercent, 2),
       requestedRiskBudget: formatFixed(requestedRiskBudget, 2),
@@ -161,6 +185,22 @@ export function calculateLotSize(
       quoteToAccountRateUsed: quoteRate,
       belowMinVolume,
       cappedAtMaxVolume,
+      transparency: {
+        contractSizeUsed: `${specs.contractSize} ${inst.baseCurrency}/lot`,
+        contractSizeProvenance: specProvenance,
+        pipSizeUsed: specs.pipSize,
+        pipSizeProvenance: specProvenance,
+        volumeStepUsed: `${specs.volumeStep} lots`,
+        volumeStepProvenance: specProvenance,
+        conversionRateUsed: quoteRate.rate,
+        conversionRatePair: `${quoteRate.fromCurrency} → ${quoteRate.toCurrency}`,
+        conversionRateProvenance: getRateProvenanceLabel(quoteRate.sourceMode),
+        conversionRateSource: quoteRate.provider,
+        conversionRateTimestamp: quoteRate.timestamp,
+        accountDiffersFromQuoteCurrency:
+          input.accountCurrency.toUpperCase() !==
+          inst.quoteCurrency.toUpperCase(),
+      },
     },
   };
 }

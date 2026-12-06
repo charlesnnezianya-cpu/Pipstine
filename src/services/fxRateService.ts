@@ -4,8 +4,8 @@ const ALLOWLISTED_FX_HOSTS = new Set(['api.frankfurter.app']);
 
 /**
  * Fetches delayed ECB reference FX rates from allowlisted api.frankfurter.app.
- * Returns an explicit unavailable reason for unsupported pairs (such as NGN)
- * instead of fabricating conversion rates.
+ * Never presents delayed ECB rates as live exchange rates.
+ * Returns an explicit reason for unsupported currencies (such as NGN).
  */
 export async function fetchDelayedFxRate(
   fromCurrency: string,
@@ -28,10 +28,17 @@ export async function fetchDelayedFxRate(
         fromCurrency: from,
         toCurrency: to,
         rate: '1',
-        provider: 'Exact identity (1:1)',
+        provider: 'Exact mathematical identity (1:1)',
         sourceMode: 'identity',
         timestamp: new Date().toISOString(),
       },
+    };
+  }
+
+  if (from === 'NGN' || to === 'NGN') {
+    return {
+      ok: false,
+      reason: `Delayed ECB feed does not publish ${from} → ${to}. Enter a manual conversion rate (labeled as a user-provided estimate).`,
     };
   }
 
@@ -58,7 +65,7 @@ export async function fetchDelayedFxRate(
     if (!response.ok) {
       return {
         ok: false,
-        reason: `ECB reference feed does not publish ${from} → ${to} (HTTP ${response.status}). Enter a manual conversion rate.`,
+        reason: `Delayed ECB reference feed does not publish ${from} → ${to} (HTTP ${response.status}). Enter a manual conversion rate.`,
       };
     }
 
@@ -71,7 +78,7 @@ export async function fetchDelayedFxRate(
     if (typeof rawRate !== 'number' || !Number.isFinite(rawRate) || rawRate <= 0) {
       return {
         ok: false,
-        reason: `Pair ${from} → ${to} is unavailable in the ECB reference feed. Enter a manual rate.`,
+        reason: `Pair ${from} → ${to} is unavailable in the delayed ECB reference feed. Enter a manual conversion rate.`,
       };
     }
 
@@ -81,7 +88,7 @@ export async function fetchDelayedFxRate(
         fromCurrency: from,
         toCurrency: to,
         rate: String(rawRate),
-        provider: `ECB Reference Rate (${data.date ?? 'latest'})`,
+        provider: `Delayed ECB Reference Rate via Frankfurter (date: ${data.date ?? 'latest'} — not live)`,
         sourceMode: 'delayed_api',
         timestamp: new Date().toISOString(),
       },
@@ -89,7 +96,7 @@ export async function fetchDelayedFxRate(
   } catch {
     return {
       ok: false,
-      reason: `Could not reach external FX feed for ${from} → ${to}. Enter a manual conversion rate.`,
+      reason: `Could not reach delayed ECB FX feed for ${from} → ${to}. Enter a manual conversion rate.`,
     };
   }
 }

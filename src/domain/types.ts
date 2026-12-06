@@ -11,9 +11,15 @@ export type RateSourceMode =
 export type InstrumentCategory = 'major' | 'cross' | 'metal';
 
 export type SpecificationVerificationState =
-  | 'standard_reference'
-  | 'venue_dependent'
+  | 'standard_assumption'
+  | 'requires_confirmation'
   | 'missing';
+
+export type ValueProvenanceLabel =
+  | 'Verified'
+  | 'Estimated'
+  | 'User-provided estimate'
+  | 'User-confirmed';
 
 export interface InstrumentDefinition {
   id: string; // e.g. 'EUR/USD', 'XAU/USD'
@@ -22,7 +28,9 @@ export interface InstrumentDefinition {
   baseCurrency: string;
   quoteCurrency: string;
   priceDecimals: number;
+  /** Standard assumed contract size, or null when verification/confirmation is required */
   contractSize: string | null;
+  /** Standard assumed pip increment, or null when confirmation is required */
   pipSize: string | null;
   tickSize: string | null;
   minVolume: string | null;
@@ -31,6 +39,15 @@ export interface InstrumentDefinition {
   volumePrecision: number;
   verificationState: SpecificationVerificationState;
   specificationNote: string;
+}
+
+export interface ConfirmedInstrumentSpecs {
+  contractSize: string;
+  pipSize: string;
+  tickSize: string;
+  volumeStep: string;
+  minVolume: string;
+  confirmed: boolean;
 }
 
 export interface CurrencyRateRecord {
@@ -54,6 +71,8 @@ export interface LotCalculationInput {
   riskPercent: string;
   fixedRiskAmount: string;
   quoteToAccountRate?: CurrencyRateRecord | null;
+  /** Required for instruments like XAU/USD whose specs vary across venues */
+  confirmedSpecs?: ConfirmedInstrumentSpecs | null;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -63,6 +82,21 @@ export interface ValidationIssue {
   severity: ValidationSeverity;
   field?: string;
   message: string;
+}
+
+export interface TransparencyMetadata {
+  contractSizeUsed: string;
+  contractSizeProvenance: ValueProvenanceLabel;
+  pipSizeUsed: string;
+  pipSizeProvenance: ValueProvenanceLabel;
+  volumeStepUsed: string;
+  volumeStepProvenance: ValueProvenanceLabel;
+  conversionRateUsed: string;
+  conversionRatePair: string;
+  conversionRateProvenance: ValueProvenanceLabel;
+  conversionRateSource: string;
+  conversionRateTimestamp: string;
+  accountDiffersFromQuoteCurrency: boolean;
 }
 
 export interface LotCalculationOutput {
@@ -80,6 +114,7 @@ export interface LotCalculationOutput {
   quoteToAccountRateUsed: CurrencyRateRecord;
   belowMinVolume: boolean;
   cappedAtMaxVolume: boolean;
+  transparency: TransparencyMetadata;
 }
 
 export interface LotCalculationResult {

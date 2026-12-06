@@ -19,6 +19,15 @@ export const CurrencyRateSchema = z.object({
   timestamp: z.string().trim().min(1),
 });
 
+export const ConfirmedInstrumentSpecsSchema = z.object({
+  contractSize: positiveDecimalString('Contract size'),
+  pipSize: positiveDecimalString('Pip size'),
+  tickSize: positiveDecimalString('Tick size'),
+  volumeStep: positiveDecimalString('Volume increment'),
+  minVolume: positiveDecimalString('Minimum volume'),
+  confirmed: z.boolean(),
+});
+
 export const LotCalculationInputSchema = z.object({
   accountBalance: positiveDecimalString('Account balance'),
   accountCurrency: z.string().trim().min(3, 'Account currency is required.').max(5),
@@ -38,4 +47,5 @@ export const LotCalculationInputSchema = z.object({
   riskPercent: z.string().trim(),
   fixedRiskAmount: z.string().trim(),
   quoteToAccountRate: CurrencyRateSchema.nullable().optional(),
+  confirmedSpecs: ConfirmedInstrumentSpecsSchema.nullable().optional(),
 });

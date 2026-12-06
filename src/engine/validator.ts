@@ -1,19 +1,139 @@
 import Decimal from 'decimal.js';
 import {
+  ConfirmedInstrumentSpecs,
   CurrencyRateRecord,
   InstrumentDefinition,
   LotCalculationInput,
   ValidationIssue,
 } from '../domain/types.ts';
-import { getInstrumentById, SUPPORTED_ACCOUNT_CURRENCIES } from '../registry/instruments.ts';
-import { LotCalculationInputSchema } from '../validation/schemas.ts';
+import {
+  getInstrumentById,
+  SUPPORTED_ACCOUNT_CURRENCIES,
+} from '../registry/instruments.ts';
+import {
+  ConfirmedInstrumentSpecsSchema,
+  LotCalculationInputSchema,
+} from '../validation/schemas.ts';
 import { resolveConversionRate } from './currency.ts';
+
+export interface ResolvedContractSpecs {
+  contractSize: string;
+  pipSize: string;
+  tickSize: string;
+  volumeStep: string;
+  minVolume: string;
+  maxVolume: string;
+  isUserConfirmed: boolean;
+}
 
 export interface LotValidationOutcome {
   canCalculate: boolean;
   issues: ValidationIssue[];
   instrument: InstrumentDefinition | null;
+  resolvedSpecs: ResolvedContractSpecs | null;
   quoteRate: CurrencyRateRecord | null;
+}
+
+function resolveSpecs(
+  instrument: InstrumentDefinition,
+  confirmedSpecs: ConfirmedInstrumentSpecs | null | undefined
+): { specs: ResolvedContractSpecs | null; error: ValidationIssue | null } {
+  if (instrument.verificationState === 'requires_confirmation') {
+    if (!confirmedSpecs || !confirmedSpecs.confirmed) {
+      return {
+        specs: null,
+        error: {
+          code: 'GOLD_SPECS_UNVERIFIED',
+          severity: 'error',
+          field: 'confirmedSpecs',
+          message:
+            instrument.id === 'XAU/USD'
+              ? 'Gold calculation unavailable: contract specifications require verification.'
+              : `${instrument.id} calculation unavailable: contract specifications require verification.`,
+        },
+      };
+    }
+
+    const parsedConfirmed = ConfirmedInstrumentSpecsSchema.safeParse(confirmedSpecs);
+    if (!parsedConfirmed.success) {
+      return {
+        specs: null,
+        error: {
+          code: 'GOLD_SPECS_UNVERIFIED',
+          severity: 'error',
+          field: 'confirmedSpecs',
+          message:
+            instrument.id === 'XAU/USD'
+              ? 'Gold calculation unavailable: contract specifications require verification.'
+              : `${instrument.id} calculation unavailable: contract specifications require verification.`,
+        },
+      };
+    }
+
+    return {
+      specs: {
+        contractSize: parsedConfirmed.data.contractSize,
+        pipSize: parsedConfirmed.data.pipSize,
+        tickSize: parsedConfirmed.data.tickSize,
+        volumeStep: parsedConfirmed.data.volumeStep,
+        minVolume: parsedConfirmed.data.minVolume,
+        maxVolume: instrument.maxVolume ?? '200',
+        isUserConfirmed: true,
+      },
+      error: null,
+    };
+  }
+
+  if (
+    instrument.verificationState === 'missing' ||
+    !instrument.contractSize ||
+    !instrument.pipSize ||
+    !instrument.tickSize ||
+    !instrument.minVolume ||
+    !instrument.maxVolume ||
+    !instrument.volumeStep
+  ) {
+    return {
+      specs: null,
+      error: {
+        code: 'MISSING_SPECIFICATION',
+        severity: 'error',
+        field: 'instrumentId',
+        message: `Calculation unavailable: contract specifications for "${instrument.id}" are missing.`,
+      },
+    };
+  }
+
+  if (confirmedSpecs?.confirmed) {
+    const parsedConfirmed = ConfirmedInstrumentSpecsSchema.safeParse(confirmedSpecs);
+    if (parsedConfirmed.success) {
+      return {
+        specs: {
+          contractSize: parsedConfirmed.data.contractSize,
+          pipSize: parsedConfirmed.data.pipSize,
+          tickSize: parsedConfirmed.data.tickSize,
+          volumeStep: parsedConfirmed.data.volumeStep,
+          minVolume: parsedConfirmed.data.minVolume,
+          maxVolume: instrument.maxVolume,
+          isUserConfirmed: true,
+        },
+        error: null,
+      };
+    }
+  }
+
+  return {
+    specs: {
+      contractSize: instrument.contractSize,
+      pipSize: instrument.pipSize,
+      tickSize: instrument.tickSize,
+      volumeStep: instrument.volumeStep,
+      minVolume: instrument.minVolume,
+      maxVolume: instrument.maxVolume,
+      isUserConfirmed: false,
+    },
+    error: null,
+  };
 }
 
 export function validateLotCalculation(
@@ -23,7 +143,7 @@ export function validateLotCalculation(
 ): LotValidationOutcome {
   const issues: ValidationIssue[] = [];
 
-  // 1. Structural & numeric validation
+  // 1. Structural & numeric input validation
   const parsed = LotCalculationInputSchema.safeParse(input);
   if (!parsed.success) {
     for (const err of parsed.error.issues) {
@@ -56,6 +176,8 @@ export function validateLotCalculation(
       ? customInstruments.find((i) => i.id === input.instrumentId)
       : getInstrumentById(input.instrumentId)) ?? null;
 
+  let resolvedSpecs: ResolvedContractSpecs | null = null;
+
   if (!instrument) {
     issues.push({
       code: 'MISSING_SPECIFICATION',
@@ -64,40 +186,26 @@ export function validateLotCalculation(
       message: `Specifications for "${input.instrumentId}" are unavailable; calculation cannot be verified.`,
     });
   } else {
-    const missing: string[] = [];
-    if (!instrument.contractSize || Number(instrument.contractSize) <= 0)
-      missing.push('contract size');
-    if (!instrument.pipSize || Number(instrument.pipSize) <= 0)
-      missing.push('pip size');
-    if (!instrument.minVolume || Number(instrument.minVolume) <= 0)
-      missing.push('minimum volume');
-    if (!instrument.maxVolume || Number(instrument.maxVolume) <= 0)
-      missing.push('maximum volume');
-    if (!instrument.volumeStep || Number(instrument.volumeStep) <= 0)
-      missing.push('volume increment');
-
-    if (instrument.verificationState === 'missing' || missing.length > 0) {
-      issues.push({
-        code: 'MISSING_SPECIFICATION',
-        severity: 'error',
-        field: 'instrumentId',
-        message: `Instrument "${instrument.id}" is missing required specifications (${missing.join(', ') || 'unconfigured'}); calculation cannot be verified.`,
-      });
-    } else if (instrument.verificationState === 'venue_dependent') {
-      issues.push({
-        code: 'UNVERIFIED_VENUE_SPECIFICATION',
-        severity: 'warning',
-        field: 'instrumentId',
-        message: instrument.specificationNote,
-      });
-    } else {
-      issues.push({
-        code: 'STANDARD_REFERENCE_ASSUMPTION',
-        severity: 'warning',
-        field: 'instrumentId',
-        message:
-          'Calculated using standard 100,000-unit contract and 0.01 lot increment assumptions (excludes spread, commission, and slippage).',
-      });
+    const specResolution = resolveSpecs(instrument, input.confirmedSpecs);
+    if (specResolution.error) {
+      issues.push(specResolution.error);
+    } else if (specResolution.specs) {
+      resolvedSpecs = specResolution.specs;
+      if (resolvedSpecs.isUserConfirmed) {
+        issues.push({
+          code: 'USER_CONFIRMED_SPECIFICATION',
+          severity: 'warning',
+          field: 'confirmedSpecs',
+          message: `Using user-confirmed contract specifications (${resolvedSpecs.contractSize} units/lot, pip ${resolvedSpecs.pipSize}, tick ${resolvedSpecs.tickSize}, step ${resolvedSpecs.volumeStep}).`,
+        });
+      } else {
+        issues.push({
+          code: 'STANDARD_FX_ASSUMPTION',
+          severity: 'warning',
+          field: 'instrumentId',
+          message: `Standard 100,000-unit contract and 0.01 volume increment assumed (estimated — broker contract sizes and increments vary). Excludes spread, commission, and slippage.`,
+        });
+      }
     }
   }
 
@@ -125,7 +233,7 @@ export function validateLotCalculation(
         code: 'HIGH_RISK_WARNING',
         severity: 'warning',
         field: 'riskPercent',
-        message: `Risking ${input.riskPercent}% on a single trade exceeds standard 0.5%–2% risk guidelines.`,
+        message: `Risking ${input.riskPercent}% on a single trade exceeds typical 0.5%–2% guidelines.`,
       });
     }
   } else {
@@ -213,11 +321,15 @@ export function validateLotCalculation(
   // 6. Currency conversion check
   let quoteRate: CurrencyRateRecord | null = null;
   if (instrument) {
+    const accountUpper = input.accountCurrency.toUpperCase();
+    const quoteUpper = instrument.quoteCurrency.toUpperCase();
+    const differs = accountUpper !== quoteUpper;
+
     const resolution = resolveConversionRate({
-      fromCurrency: instrument.quoteCurrency,
-      toCurrency: input.accountCurrency,
+      fromCurrency: quoteUpper,
+      toCurrency: accountUpper,
       instrumentBaseCurrency: instrument.baseCurrency,
-      instrumentQuoteCurrency: instrument.quoteCurrency,
+      instrumentQuoteCurrency: quoteUpper,
       entryPrice: validEntry ? input.entryPrice : undefined,
       suppliedRate: input.quoteToAccountRate ?? null,
       fallbackTimestamp: nowIso,
@@ -225,19 +337,27 @@ export function validateLotCalculation(
 
     if (resolution.resolved) {
       quoteRate = resolution.resolved;
-      if (resolution.resolved.sourceMode === 'manual') {
+
+      if (quoteRate.sourceMode === 'manual') {
         issues.push({
           code: 'MANUAL_CONVERSION_RATE',
           severity: 'warning',
           field: 'quoteToAccountRate',
-          message: `Using manual conversion rate (1 ${quoteRate.fromCurrency} = ${quoteRate.rate} ${quoteRate.toCurrency}). Confirm against live market rates.`,
+          message: `Conversion rate ${quoteRate.fromCurrency} → ${quoteRate.toCurrency} (${quoteRate.rate}) is a user-provided estimate.`,
         });
-      } else if (resolution.resolved.sourceMode === 'delayed_api') {
+      } else if (quoteRate.sourceMode === 'delayed_api') {
         issues.push({
           code: 'DELAYED_CONVERSION_RATE',
           severity: 'warning',
           field: 'quoteToAccountRate',
-          message: `Using ${quoteRate.provider} (1 ${quoteRate.fromCurrency} = ${quoteRate.rate} ${quoteRate.toCurrency}); delayed reference rate.`,
+          message: `Account currency (${accountUpper}) differs from pip currency (${quoteUpper}). Using delayed ECB reference rate (not a live quote).`,
+        });
+      } else if (differs && quoteRate.sourceMode === 'derived_from_entry') {
+        issues.push({
+          code: 'DERIVED_CONVERSION_RATE',
+          severity: 'warning',
+          field: 'entryPrice',
+          message: `Account currency (${accountUpper}) differs from pip currency (${quoteUpper}). Conversion rate derived mathematically from Entry Price (1 / ${input.entryPrice}).`,
         });
       }
     } else if (resolution.missingPair) {
@@ -245,7 +365,10 @@ export function validateLotCalculation(
         code: 'MISSING_CONVERSION_RATE',
         severity: 'error',
         field: 'quoteToAccountRate',
-        message: `Exchange rate unavailable for ${resolution.missingPair.fromCurrency} → ${resolution.missingPair.toCurrency}. Fetch or enter a verified conversion rate to calculate lot size.`,
+        message:
+          accountUpper === 'NGN'
+            ? `Account currency (NGN) differs from pip currency (${quoteUpper}). Enter a verified or manual ${quoteUpper} → NGN conversion rate (user-provided estimate) to calculate.`
+            : `Account currency (${accountUpper}) differs from pip currency (${quoteUpper}). Fetch a delayed ECB rate or enter a manual ${quoteUpper} → ${accountUpper} conversion rate.`,
       });
     }
   }
@@ -255,6 +378,7 @@ export function validateLotCalculation(
     canCalculate: !hasError,
     issues,
     instrument,
+    resolvedSpecs,
     quoteRate,
   };
 }
