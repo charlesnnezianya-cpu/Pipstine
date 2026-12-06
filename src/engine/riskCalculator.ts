@@ -102,10 +102,11 @@ export function computePositionRiskAndRounding(params: {
   const belowMinVolume = recommendedLots.lt(volumeMin);
   if (belowMinVolume) {
     recommendedLots = new Decimal(0);
+    const minVolRisk = volumeMin.mul(totalRiskPerLot);
     extraIssues.push({
       code: 'BELOW_MINIMUM_VOLUME',
       severity: 'error',
-      message: `Planned risk (${plannedMonetaryRisk.toFixed(2)} ${accountCurrency}) yields ${rawUnroundedLots.toFixed(4)} volume, which is below minimum volume (${volumeMin.toString()}). Pipstine never rounds upward above your risk budget.`,
+      message: `Planned risk (${plannedMonetaryRisk.toFixed(2)} ${accountCurrency}) yields ${rawUnroundedLots.toFixed(4)} volume, which is below minimum volume (${volumeMin.toString()}). The minimum permitted trade size of ${volumeMin.toString()} ${spec.contractUnit} would risk ${minVolRisk.toFixed(2)} ${accountCurrency}, exceeding your risk budget. Pipstine never silently rounds upward above your risk budget.`,
     });
   }
 

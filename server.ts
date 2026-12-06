@@ -18,7 +18,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'pipstine', version: '1.0.0-rc.1' });
+    res.json({ ok: true, service: 'pipstine', version: '1.0.0-edu.1' });
   });
 
   app.get('/api/rates', async (req, res) => {

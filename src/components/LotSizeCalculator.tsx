@@ -126,6 +126,10 @@ function specStatusBadgeClass(status: SpecificationVerificationStatus): string {
       return 'text-blue-400';
     case 'provider_published_unverified':
       return 'text-slate-300';
+    case 'partially_source_checked':
+      return 'text-amber-300';
+    case 'source_not_checked':
+      return 'text-slate-400';
     case 'needs_review':
     case 'unsupported':
       return 'text-amber-300';
@@ -139,6 +143,10 @@ function specStatusText(status: SpecificationVerificationStatus): string {
       return 'Verified against published spec';
     case 'source_checked':
       return 'Source-checked (unverified vs broker account)';
+    case 'partially_source_checked':
+      return 'Partially source-checked (unverified)';
+    case 'source_not_checked':
+      return 'Source not checked';
     case 'manually_configured':
       return 'Manually configured (unverified)';
     case 'user_entered':

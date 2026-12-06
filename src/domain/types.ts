@@ -24,6 +24,8 @@ export type SpecificationVerificationStatus =
   | 'verified'
   | 'provider_published_unverified'
   | 'source_checked'
+  | 'source_not_checked'
+  | 'partially_source_checked'
   | 'verified_against_published_specification'
   | 'manually_configured'
   | 'needs_review'

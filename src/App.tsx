@@ -1,7 +1,8 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { LotSizeCalculator } from './components/LotSizeCalculator.tsx';
 
-export const APP_VERSION = 'v1.0.0-rc.1';
+export const APP_VERSION = 'v1.0.0-edu.1';
+export const BUILD_IDENTIFIER = 'PIPSTINE-20261206-EDU.1';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -56,6 +57,9 @@ export default function App() {
           <span className="text-xs text-slate-400 text-right">
             Multi-Asset Position Sizing &amp; Risk Engine ·{' '}
             <span className="font-mono text-slate-300">{APP_VERSION}</span>
+            <span className="hidden sm:inline text-slate-500 font-mono text-[10px] ml-1.5">
+              ({BUILD_IDENTIFIER})
+            </span>
           </span>
         </div>
       </header>
@@ -78,7 +82,7 @@ export default function App() {
       <footer className="border-t border-[#1D222D] py-4 print:hidden">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
           <span>
-            Pipstine {APP_VERSION} · Controlled release candidate for educational and independent calculation testing.
+            Pipstine {APP_VERSION} ({BUILD_IDENTIFIER}) · Controlled educational release for independent calculation testing.
           </span>
           <span>
             Verify contract specifications and live market quotes with your execution venue before trading.

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as fc from 'fast-check';
 import {
   InstrumentDefinition,
   PositionCalculationInput,
@@ -1570,6 +1571,218 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
       expect(auditReport.profilesAwaitingAuthoritativeDocumentation).toBe(totalProfiles);
       expect(auditReport.failedTests).toBe(0);
       expect(auditReport.unsupportedInstruments).toBe(0);
+    });
+  });
+
+  describe('Property-Based Calculation Invariants (fast-check)', () => {
+    it('satisfies position size monotonicity with respect to risk budget', () => {
+      fc.assert(
+        fc.property(
+          fc.double({ min: 50, max: 500, noNaN: true }),
+          fc.double({ min: 600, max: 2000, noNaN: true }),
+          (risk1, risk2) => {
+            if (risk1 >= risk2) return true;
+            const res1 = calculatePositionSizing(
+              makeInput({ riskMode: 'fixed', fixedRiskAmount: risk1.toFixed(2) }),
+              undefined,
+              NOW_ISO
+            );
+            const res2 = calculatePositionSizing(
+              makeInput({ riskMode: 'fixed', fixedRiskAmount: risk2.toFixed(2) }),
+              undefined,
+              NOW_ISO
+            );
+            if (!res1.valid || !res2.valid || !res1.output || !res2.output) return true;
+            const lots1 = parseFloat(res1.output.recommendedLots);
+            const lots2 = parseFloat(res2.output.recommendedLots);
+            return lots2 >= lots1;
+          }
+        )
+      );
+    });
+
+    it('satisfies position size inverse monotonicity with respect to stop loss distance', () => {
+      fc.assert(
+        fc.property(
+          fc.double({ min: 10, max: 50, noNaN: true }),
+          fc.double({ min: 100, max: 500, noNaN: true }),
+          (slPips1, slPips2) => {
+            const entry = 1.08500;
+            const pipSize = 0.0001;
+            const sl1 = entry - slPips1 * pipSize;
+            const sl2 = entry - slPips2 * pipSize;
+
+            const res1 = calculatePositionSizing(
+              makeInput({ entryPrice: entry.toFixed(5), stopLossPrice: sl1.toFixed(5) }),
+              undefined,
+              NOW_ISO
+            );
+            const res2 = calculatePositionSizing(
+              makeInput({ entryPrice: entry.toFixed(5), stopLossPrice: sl2.toFixed(5) }),
+              undefined,
+              NOW_ISO
+            );
+            if (!res1.valid || !res2.valid || !res1.output || !res2.output) return true;
+            const lots1 = parseFloat(res1.output.recommendedLots);
+            const lots2 = parseFloat(res2.output.recommendedLots);
+            return lots1 >= lots2;
+          }
+        )
+      );
+    });
+
+    it('strictly enforces actualMonetaryRisk <= plannedMonetaryRisk across random risk budgets and prices', () => {
+      fc.assert(
+        fc.property(
+          fc.double({ min: 50, max: 2000, noNaN: true }),
+          fc.double({ min: 1.0500, max: 1.1500, noNaN: true }),
+          (riskAmt, entry) => {
+            const stopLoss = entry - 0.0020;
+            const res = calculatePositionSizing(
+              makeInput({
+                riskMode: 'fixed',
+                fixedRiskAmount: riskAmt.toFixed(2),
+                entryPrice: entry.toFixed(5),
+                stopLossPrice: stopLoss.toFixed(5),
+              }),
+              undefined,
+              NOW_ISO
+            );
+            if (!res.valid || !res.output) return true;
+            const planned = parseFloat(res.output.plannedMonetaryRisk);
+            const actual = parseFloat(res.output.actualMonetaryRisk);
+            return actual <= planned + 0.01;
+          }
+        )
+      );
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 11. COMPREHENSIVE FINAL ENGINEERING REPAIR & STABILIZATION SUITE
+  // -------------------------------------------------------------------------
+  describe('Comprehensive Final Engineering Repair & Stabilization Suite', () => {
+    it('calculates take-profit distance, gross profit, and gross/net risk-to-reward ratios accurately', () => {
+      const resWithTp = calculatePositionSizing(
+        makeInput({
+          accountBalance: '10000',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08300', // 20 pips risk
+          takeProfitPrice: '1.08900', // 40 pips target (1:2 R:R)
+          riskMode: 'fixed',
+          fixedRiskAmount: '200',
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(resWithTp.valid).toBe(true);
+      expect(resWithTp.output?.recommendedLots).toBe('1.00');
+      expect(resWithTp.output?.takeProfitDistanceFormatted).toBe('40.0 pips');
+      expect(resWithTp.output?.riskRewardRatio).toBe('2.00');
+      expect(resWithTp.output?.estimatedProfitAtTakeProfit).toBe('400.00');
+    });
+
+    it('enforces maximum volume capping and emits VOLUME_CAPPED_AT_MAX warning', () => {
+      // With $10,000,000 balance and $100,000 fixed risk (20 pips = $200/lot), raw volume would be 500 lots.
+      // Standard lot profile max is 200 lots.
+      const cappedRes = calculatePositionSizing(
+        makeInput({
+          accountBalance: '10000000',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08300',
+          riskMode: 'fixed',
+          fixedRiskAmount: '100000', // 500 lots raw
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(cappedRes.valid).toBe(true);
+      expect(cappedRes.output?.recommendedLots).toBe('200.00');
+      expect(cappedRes.output?.cappedAtMaxVolume).toBe(true);
+      expect(
+        cappedRes.issues.some((i) => i.code === 'VOLUME_CAPPED_AT_MAX')
+      ).toBe(true);
+      expect(cappedRes.output?.actualMonetaryRisk).toBe('40000.00'); // 200 lots * $200 = $40,000 <= $100,000
+    });
+
+    it('calculates very small valid balance ($50) cleanly using Micro Lot profile', () => {
+      const microRes = calculatePositionSizing(
+        makeInput({
+          accountBalance: '50',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08300', // 20 pips
+          riskMode: 'fixed',
+          fixedRiskAmount: '2', // $2 risk on $50 balance = 4%
+          specificationOverrides: { selectedProfileId: 'EUR/USD:otc_micro' },
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      // Micro lot: 1,000 EUR. 20 pips = $2.00 per 1.00 micro lot.
+      expect(microRes.valid).toBe(true);
+      expect(microRes.output?.recommendedLots).toBe('1.00');
+      expect(microRes.output?.actualMonetaryRisk).toBe('2.00');
+      expect(microRes.output?.positionUnits).toBe('1000');
+    });
+
+    it('rejects zero and negative balances with schema validation errors and blocks calculation', () => {
+      const zeroBalance = calculatePositionSizing(
+        makeInput({ accountBalance: '0' }),
+        undefined,
+        NOW_ISO
+      );
+      expect(zeroBalance.canCalculate).toBe(false);
+      expect(zeroBalance.valid).toBe(false);
+      expect(zeroBalance.output).toBe(null);
+
+      const negBalance = calculatePositionSizing(
+        makeInput({ accountBalance: '-1000' }),
+        undefined,
+        NOW_ISO
+      );
+      expect(negBalance.canCalculate).toBe(false);
+      expect(negBalance.valid).toBe(false);
+      expect(negBalance.output).toBe(null);
+    });
+
+    it('rejects zero and negative prices with schema validation errors and blocks calculation', () => {
+      const zeroPrice = calculatePositionSizing(
+        makeInput({ entryPrice: '0' }),
+        undefined,
+        NOW_ISO
+      );
+      expect(zeroPrice.canCalculate).toBe(false);
+      expect(zeroPrice.valid).toBe(false);
+
+      const negPrice = calculatePositionSizing(
+        makeInput({ stopLossPrice: '-1.08000' }),
+        undefined,
+        NOW_ISO
+      );
+      expect(negPrice.canCalculate).toBe(false);
+      expect(negPrice.valid).toBe(false);
+    });
+
+    it('details the exact risk excess in BELOW_MINIMUM_VOLUME message', () => {
+      const belowMin = calculatePositionSizing(
+        makeInput({
+          accountBalance: '500',
+          riskPercent: '0.5', // $2.50 risk budget
+          entryPrice: '1.10500',
+          stopLossPrice: '1.10000', // 50 pips = $500/lot -> min 0.01 lot risks $5.00
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(belowMin.valid).toBe(false);
+      const issue = belowMin.issues.find((i) => i.code === 'BELOW_MINIMUM_VOLUME');
+      expect(issue).toBeDefined();
+      expect(issue?.message).toContain('would risk 5.00 USD');
+      expect(issue?.message).toContain('exceeding your risk budget');
     });
   });
 });
