@@ -26,6 +26,7 @@ export function PairSelector({
     return instruments.filter(
       (i) =>
         i.id.toLowerCase().includes(q) ||
+        i.symbol.toLowerCase().includes(q) ||
         i.displayName.toLowerCase().includes(q) ||
         i.baseCurrency.toLowerCase().includes(q) ||
         i.quoteCurrency.toLowerCase().includes(q)
@@ -66,11 +67,11 @@ export function PairSelector({
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        id="currency-pair-select"
+        id="instrument-select"
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="w-full h-11 px-3.5 bg-[#161B22] border border-[#262D3B] hover:border-[#343E52] rounded-lg text-left flex items-center justify-between gap-2 focus:outline-none focus:border-blue-500 transition-colors"
+        className="w-full h-11 px-3.5 bg-[#161B22] border border-[#262D3B] hover:border-[#343E52] rounded-lg text-left flex items-center justify-between gap-2 focus:outline-none focus:border-blue-500 transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="text-sm font-semibold font-mono text-white whitespace-nowrap">
@@ -103,7 +104,7 @@ export function PairSelector({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search pair (e.g. EUR/USD, JPY, Gold)..."
+                placeholder="Search symbol or name..."
                 className="w-full h-9 pl-8 pr-3 bg-[#0B0E13] border border-[#252C3A] rounded-md text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
               />
             </div>
@@ -111,12 +112,12 @@ export function PairSelector({
 
           <ul
             role="listbox"
-            aria-label="Currency pairs"
+            aria-label="Trading instruments"
             className="max-h-60 overflow-y-auto py-1 divide-y divide-[#1A202B]"
           >
             {filtered.length === 0 ? (
               <li className="px-3.5 py-4 text-xs text-slate-400 text-center">
-                No matching currency pairs found.
+                No matching instruments found.
               </li>
             ) : (
               filtered.map((inst) => {
@@ -131,7 +132,7 @@ export function PairSelector({
                         onChange(inst.id);
                         setOpen(false);
                       }}
-                      className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors ${
+                      className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-blue-600/15 text-white'
                           : 'hover:bg-[#191F2B] text-slate-200'

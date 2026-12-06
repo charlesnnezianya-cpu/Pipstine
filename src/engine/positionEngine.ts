@@ -1,0 +1,202 @@
+import Decimal from 'decimal.js';
+import {
+  InstrumentDefinition,
+  PositionCalculationInput,
+  PositionCalculationResult,
+  ValidationIssue,
+} from '../domain/types.ts';
+import { computeCommodityDistancesAndValues } from './commodityCalculator.ts';
+import { computePerLotTradingCosts } from './costCalculator.ts';
+import { computeForexDistancesAndValues } from './forexCalculator.ts';
+import { computeIndexDistancesAndValues } from './indexCalculator.ts';
+import { computeMetalsDistancesAndValues } from './metalsCalculator.ts';
+import { computePositionRiskAndRounding } from './riskCalculator.ts';
+import { validatePositionCalculation } from './validator.ts';
+
+Decimal.set({
+  precision: 28,
+  rounding: Decimal.ROUND_HALF_UP,
+});
+
+export function calculatePositionSizing(
+  input: PositionCalculationInput,
+  customInstruments?: InstrumentDefinition[],
+  nowIso: string = new Date().toISOString()
+): PositionCalculationResult {
+  const validation = validatePositionCalculation(
+    input,
+    customInstruments,
+    nowIso
+  );
+  const issues: ValidationIssue[] = [...validation.issues];
+
+  if (
+    !validation.canCalculate ||
+    !validation.instrument ||
+    !validation.resolvedSpec ||
+    !validation.profitRate
+  ) {
+    return {
+      valid: false,
+      canCalculate: false,
+      issues,
+      output: null,
+      instrument: validation.instrument,
+      calculatedAt: nowIso,
+    };
+  }
+
+  const inst = validation.instrument;
+  const spec = validation.resolvedSpec;
+  const profitRate = validation.profitRate;
+
+  const accountBalance = new Decimal(input.accountBalance);
+  const entryPrice = new Decimal(input.entryPrice);
+  const stopLossPrice = new Decimal(input.stopLossPrice);
+  const takeProfitPrice =
+    input.takeProfitPrice &&
+    /^\d+(\.\d+)?$/.test(input.takeProfitPrice) &&
+    Number(input.takeProfitPrice) > 0
+      ? new Decimal(input.takeProfitPrice)
+      : null;
+
+  const profitToAccountRate = new Decimal(profitRate.rate);
+  const commissionToAccountRate = validation.commissionRate
+    ? new Decimal(validation.commissionRate.rate)
+    : new Decimal(1);
+
+  // Dispatch to asset-specific calculation engine
+  let distances;
+  switch (inst.category) {
+    case 'forex':
+      distances = computeForexDistancesAndValues({
+        entryPrice,
+        stopLossPrice,
+        spec,
+        profitToAccountRate,
+        priceDecimals: inst.priceDecimals,
+      });
+      break;
+    case 'metals':
+      distances = computeMetalsDistancesAndValues({
+        entryPrice,
+        stopLossPrice,
+        spec,
+        profitToAccountRate,
+        priceDecimals: inst.priceDecimals,
+      });
+      break;
+    case 'indices':
+      distances = computeIndexDistancesAndValues({
+        entryPrice,
+        stopLossPrice,
+        spec,
+        profitToAccountRate,
+        priceDecimals: inst.priceDecimals,
+      });
+      break;
+    case 'energy':
+    case 'commodities':
+      distances = computeCommodityDistancesAndValues({
+        entryPrice,
+        stopLossPrice,
+        spec,
+        profitToAccountRate,
+        priceDecimals: inst.priceDecimals,
+      });
+      break;
+  }
+
+  if (new Decimal(distances.slLossPerLotAccount).lte(0)) {
+    issues.push({
+      code: 'ZERO_RISK_PER_LOT',
+      severity: 'error',
+      message: 'Calculated stop-loss risk per unit is zero or negative.',
+    });
+    return {
+      valid: false,
+      canCalculate: false,
+      issues,
+      output: null,
+      instrument: inst,
+      calculatedAt: nowIso,
+    };
+  }
+
+  const perLotCosts = computePerLotTradingCosts({
+    costs: input.tradingCosts,
+    tickValuePerLotAccount: new Decimal(distances.tickValuePerLotAccount),
+    commissionToAccountRate,
+  });
+
+  const riskOutcome = computePositionRiskAndRounding({
+    accountBalance,
+    accountCurrency: input.accountCurrency,
+    riskMode: input.riskMode,
+    riskPercent: input.riskPercent,
+    fixedRiskAmount: input.fixedRiskAmount,
+    entryPrice,
+    takeProfitPrice,
+    spec,
+    distances,
+    perLotCosts,
+    profitToAccountRate,
+  });
+
+  issues.push(...riskOutcome.extraIssues);
+
+  const stopLossDistanceFormatted =
+    distances.primaryDistanceUnit === 'pip'
+      ? `${distances.pipDistance} pips (${distances.tickDistance} ticks)`
+      : distances.primaryDistanceUnit === 'point'
+        ? `${distances.pointDistance} pts (${distances.tickDistance} ticks)`
+        : `${distances.tickDistance} ticks`;
+
+  const positionUnits = riskOutcome.recommendedLots
+    .mul(new Decimal(spec.contractSize))
+    .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+    .toString();
+
+  const hasError = issues.some((i) => i.severity === 'error');
+
+  return {
+    valid: !hasError,
+    canCalculate: true,
+    issues,
+    instrument: inst,
+    calculatedAt: nowIso,
+    output: {
+      recommendedLots: riskOutcome.recommendedLots.toFixed(spec.volumePrecision),
+      rawUnroundedLots: riskOutcome.rawUnroundedLots.toFixed(4),
+      positionUnits,
+      positionUnitLabel: spec.contractUnit,
+
+      plannedMonetaryRisk: riskOutcome.plannedMonetaryRisk.toFixed(2),
+      plannedRiskPercent: riskOutcome.plannedRiskPercent.toFixed(2),
+      actualMonetaryRisk: riskOutcome.actualMonetaryRisk.toFixed(2),
+      actualRiskPercent: riskOutcome.actualRiskPercent.toFixed(2),
+      estimatedLossAtStopLoss: riskOutcome.estimatedLossAtStopLoss.toFixed(2),
+      estimatedNetRiskAfterCosts:
+        riskOutcome.estimatedNetRiskAfterCosts.toFixed(2),
+
+      stopLossDistanceFormatted,
+      takeProfitDistanceFormatted: riskOutcome.takeProfitDistanceFormatted,
+      riskRewardRatio: riskOutcome.riskRewardRatio,
+      netRiskRewardRatio: riskOutcome.netRiskRewardRatio,
+      estimatedProfitAtTakeProfit: riskOutcome.estimatedProfitAtTakeProfit
+        ? riskOutcome.estimatedProfitAtTakeProfit.toFixed(2)
+        : null,
+      estimatedNetProfitAtTakeProfit: riskOutcome.estimatedNetProfitAtTakeProfit
+        ? riskOutcome.estimatedNetProfitAtTakeProfit.toFixed(2)
+        : null,
+
+      distances,
+      costs: riskOutcome.costBreakdown,
+      resolvedSpec: spec,
+      conversionRateUsed: profitRate,
+      belowMinVolume: riskOutcome.belowMinVolume,
+      cappedAtMaxVolume: riskOutcome.cappedAtMaxVolume,
+      roundingMethod: `Rounded strictly downward (floor) to ${spec.volumeStep} volume increment`,
+    },
+  };
+}

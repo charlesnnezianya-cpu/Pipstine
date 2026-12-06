@@ -7,45 +7,85 @@ const positiveDecimalString = (label: string) =>
     .min(1, `${label} is required.`)
     .refine((val) => {
       if (!/^-?\d+(\.\d+)?$/.test(val)) return false;
-      return Number(val) > 0;
-    }, `${label} must be a positive number greater than zero.`);
+      const n = Number(val);
+      return Number.isFinite(n) && n > 0;
+    }, `${label} must be a finite positive number greater than zero.`);
+
+const optionalNonNegativeDecimalString = (label: string) =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .refine((val) => {
+      if (!val) return true;
+      if (!/^-?\d+(\.\d+)?$/.test(val)) return false;
+      const n = Number(val);
+      return Number.isFinite(n) && n >= 0;
+    }, `${label} must be a valid non-negative number.`);
 
 export const CurrencyRateSchema = z.object({
   fromCurrency: z.string().trim().min(3).max(5),
   toCurrency: z.string().trim().min(3).max(5),
   rate: positiveDecimalString('Conversion rate'),
   provider: z.string().trim().min(1),
-  sourceMode: z.enum(['identity', 'derived_from_entry', 'manual', 'delayed_api']),
+  sourceMode: z.enum([
+    'identity',
+    'derived_from_entry',
+    'cross_path',
+    'manual',
+    'delayed_api',
+  ]),
   timestamp: z.string().trim().min(1),
+  path: z.array(z.string()).optional(),
+  isStale: z.boolean().optional(),
 });
 
-export const ConfirmedInstrumentSpecsSchema = z.object({
-  contractSize: positiveDecimalString('Contract size'),
-  pipSize: positiveDecimalString('Pip size'),
-  tickSize: positiveDecimalString('Tick size'),
-  volumeStep: positiveDecimalString('Volume increment'),
-  minVolume: positiveDecimalString('Minimum volume'),
-  confirmed: z.boolean(),
-});
-
-export const LotCalculationInputSchema = z.object({
+export const PositionCalculationInputSchema = z.object({
   accountBalance: positiveDecimalString('Account balance'),
   accountCurrency: z.string().trim().min(3, 'Account currency is required.').max(5),
-  instrumentId: z.string().trim().min(1, 'Currency pair is required.'),
+  category: z.enum(['forex', 'metals', 'indices', 'energy', 'commodities']),
+  instrumentId: z.string().trim().min(1, 'Instrument selection is required.'),
   direction: z.enum(['buy', 'sell']),
   entryPrice: positiveDecimalString('Entry price'),
-  stopLossPrice: positiveDecimalString('Stop loss'),
+  stopLossPrice: positiveDecimalString('Stop-loss price'),
   takeProfitPrice: z
     .string()
     .trim()
     .optional()
     .refine(
-      (val) => !val || (/^-?\d+(\.\d+)?$/.test(val) && Number(val) > 0),
-      'Take profit must be a positive number when provided.'
+      (val) => !val || (/^-?\d+(\.\d+)?$/.test(val) && Number.isFinite(Number(val)) && Number(val) > 0),
+      'Take-profit price must be a positive number when provided.'
     ),
+  priceSourceMode: z.enum(['manual', 'delayed', 'live']),
+  priceTimestamp: z.string().optional(),
   riskMode: z.enum(['percentage', 'fixed']),
   riskPercent: z.string().trim(),
   fixedRiskAmount: z.string().trim(),
   quoteToAccountRate: CurrencyRateSchema.nullable().optional(),
-  confirmedSpecs: ConfirmedInstrumentSpecsSchema.nullable().optional(),
+  crossConversionLegs: z.array(CurrencyRateSchema).optional(),
+  commissionToAccountRate: CurrencyRateSchema.nullable().optional(),
+  specificationOverrides: z
+    .object({
+      selectedProfileId: z.string().optional(),
+      contractSize: z.string().optional(),
+      tickSize: z.string().optional(),
+      tickValueOverride: z.string().optional(),
+      pointSize: z.string().optional(),
+      pipSize: z.string().optional(),
+      profitCurrency: z.string().optional(),
+      volumeStep: z.string().optional(),
+      volumeMin: z.string().optional(),
+      confirmed: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
+  tradingCosts: z
+    .object({
+      spreadTicks: optionalNonNegativeDecimalString('Spread'),
+      spreadMode: z.enum(['additive_cost', 'included_in_entry_sl']),
+      commissionPerLot: optionalNonNegativeDecimalString('Commission'),
+      commissionCurrency: z.string().optional(),
+      slippageTicks: optionalNonNegativeDecimalString('Slippage'),
+    })
+    .optional(),
 });
