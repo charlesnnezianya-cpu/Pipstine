@@ -62,7 +62,11 @@ export const PositionCalculationInputSchema = z.object({
   riskPercent: z.string().trim(),
   fixedRiskAmount: z.string().trim(),
   quoteToAccountRate: CurrencyRateSchema.nullable().optional(),
-  crossConversionLegs: z.array(CurrencyRateSchema).optional(),
+  crossConversionLegs: z.preprocess(
+    (val) =>
+      Array.isArray(val) ? val.filter((item) => item !== undefined && item !== null) : val,
+    z.array(CurrencyRateSchema).optional()
+  ),
   commissionToAccountRate: CurrencyRateSchema.nullable().optional(),
   specificationOverrides: z
     .object({

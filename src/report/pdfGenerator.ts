@@ -20,6 +20,22 @@ function wrapLine(text: string, maxChars = 84): string[] {
   let current = '';
 
   for (const word of words) {
+    if (word.length > maxChars) {
+      if (current) {
+        lines.push(current);
+        current = '';
+      }
+      for (let i = 0; i < word.length; i += maxChars) {
+        const chunk = word.slice(i, i + maxChars);
+        if (chunk.length === maxChars) {
+          lines.push(chunk);
+        } else {
+          current = chunk;
+        }
+      }
+      continue;
+    }
+
     if (!current) {
       current = word;
     } else if (current.length + 1 + word.length <= maxChars) {
@@ -60,7 +76,7 @@ export function generateCalculationReportPdf(
     { text: `Asset Category: ${s.assetCategory}   |   Direction: ${s.direction}`, size: 9 },
     { text: `Account Balance: ${s.accountBalance}`, size: 9 },
     { text: `Entry Price: ${s.entryPrice}   |   Stop-Loss: ${s.stopLossPrice}   |   Take-Profit: ${s.takeProfitPrice}`, size: 9 },
-    { text: `Selected Risk Budget: ${s.selectedRisk}`, size: 9 },
+    { text: `Risk Percentage: ${s.plannedRiskPercent}   |   Monetary Risk Budget: ${s.plannedMonetaryRisk}`, size: 9 },
     { text: `Calculated Position Size: ${s.calculatedPositionSize}`, bold: true, size: 10, spaceBefore: 3 },
     { text: `Actual Monetary Risk: ${s.actualMonetaryRisk} (${s.actualRiskPercent})`, bold: true, size: 9 },
     { text: `Estimated Loss at Stop-Loss (price risk): ${s.estimatedLossAtStopLoss}`, size: 9 },

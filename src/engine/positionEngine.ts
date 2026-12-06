@@ -50,14 +50,13 @@ export function calculatePositionSizing(
   const spec = validation.resolvedSpec;
   const profitRate = validation.profitRate;
 
-  const accountBalance = new Decimal(input.accountBalance);
-  const entryPrice = new Decimal(input.entryPrice);
-  const stopLossPrice = new Decimal(input.stopLossPrice);
+  const accountBalance = new Decimal(input.accountBalance.trim());
+  const entryPrice = new Decimal(input.entryPrice.trim());
+  const stopLossPrice = new Decimal(input.stopLossPrice.trim());
+  const trimmedTp = input.takeProfitPrice?.trim() ?? '';
   const takeProfitPrice =
-    input.takeProfitPrice &&
-    /^\d+(\.\d+)?$/.test(input.takeProfitPrice) &&
-    Number(input.takeProfitPrice) > 0
-      ? new Decimal(input.takeProfitPrice)
+    trimmedTp && /^\d+(\.\d+)?$/.test(trimmedTp) && Number(trimmedTp) > 0
+      ? new Decimal(trimmedTp)
       : null;
 
   const profitToAccountRate = new Decimal(profitRate.rate);

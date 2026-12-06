@@ -9,28 +9,40 @@ const PORT = 3000;
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '256kb' }));
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'pipstine' });
   });
 
   app.get('/api/rates', async (req, res) => {
-    const from = typeof req.query.from === 'string' ? req.query.from : '';
-    const to = typeof req.query.to === 'string' ? req.query.to : '';
+    try {
+      const from = typeof req.query.from === 'string' ? req.query.from.trim() : '';
+      const to = typeof req.query.to === 'string' ? req.query.to.trim() : '';
 
-    if (!from || !to) {
-      res.status(400).json({ error: 'Query parameters "from" and "to" are required.' });
-      return;
+      if (!from || !to) {
+        res.status(400).json({ error: 'Query parameters "from" and "to" are required.' });
+        return;
+      }
+
+      const outcome = await fetchDelayedFxRate(from, to);
+      if (!outcome.ok) {
+        res.status(422).json({ error: outcome.reason });
+        return;
+      }
+
+      res.json({ rate: outcome.rate });
+    } catch {
+      res.status(502).json({
+        error: 'Unable to retrieve delayed FX reference rate right now. Enter a manual conversion rate.',
+      });
     }
-
-    const outcome = await fetchDelayedFxRate(from, to);
-    if (!outcome.ok) {
-      res.status(422).json({ error: outcome.reason });
-      return;
-    }
-
-    res.json({ rate: outcome.rate });
   });
 
   const isProd = process.env.NODE_ENV === 'production';

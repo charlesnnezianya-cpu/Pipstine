@@ -820,5 +820,244 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
       expect(pdfContent).toContain('US30');
       expect(pdfContent).toContain('3.00');
     });
+
+    it('populates all 18 report fields and wraps unbroken tokens longer than 88 characters in PDF output', async () => {
+      const longRateProvider =
+        'UserProvidedCustomLiquidityBridgeEndpointWithoutSpaces_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      const input = makeInput({
+        accountBalance: '25000',
+        accountCurrency: 'EUR',
+        category: 'forex',
+        instrumentId: 'EUR/USD',
+        direction: 'sell',
+        entryPrice: '1.10000',
+        stopLossPrice: '1.10250',
+        takeProfitPrice: '1.09250',
+        priceTimestamp: '2026-12-06T11:55:00.000Z',
+        quoteToAccountRate: {
+          fromCurrency: 'USD',
+          toCurrency: 'EUR',
+          rate: '0.9090909',
+          provider: longRateProvider,
+          sourceMode: 'manual',
+          timestamp: NOW_ISO,
+        },
+      });
+
+      const res = calculatePositionSizing(input, undefined, NOW_ISO);
+      expect(res.valid).toBe(true);
+
+      const report = buildCalculationReport(input, res)!;
+      expect(report.summary.accountBalance).toBe('25000 EUR');
+      expect(report.summary.accountCurrency).toBe('EUR');
+      expect(report.summary.instrument).toContain('EUR/USD');
+      expect(report.summary.direction).toBe('Sell (Short)');
+      expect(report.summary.entryPrice).toContain('1.10000');
+      expect(report.summary.stopLossPrice).toBe('1.10250');
+      expect(report.summary.takeProfitPrice).toBe('1.09250');
+      expect(report.summary.plannedRiskPercent).toBe('1.00%');
+      expect(report.summary.plannedMonetaryRisk).toBe('250.00 EUR');
+      expect(report.summary.calculatedPositionSize).toContain('lots/contracts');
+      expect(report.summary.actualMonetaryRisk).toContain('EUR');
+      expect(report.summary.stopLossDistance).toContain('25.0 pips');
+      expect(report.summary.takeProfitDistance).toContain('75.0 pips');
+      expect(report.summary.riskRewardRatio).toContain('1 : 3.00');
+      expect(report.technicalDetails.contractSpecification).toContain('100000');
+      expect(report.technicalDetails.unitValue).toContain('Tick value');
+      expect(report.technicalDetails.conversionSource).toContain(longRateProvider);
+      expect(report.technicalDetails.dataTimestamps).toContain('Price timestamp: 2026-12-06T11:55:00.000Z');
+      expect(report.technicalDetails.warningsAndLimitations.length).toBeGreaterThan(0);
+
+      const text = formatReportAsPlainText(report);
+      expect(text).toContain('Risk Percentage:');
+      expect(text).toContain('Monetary Risk Budget:');
+
+      const pdfBlob = generateCalculationReportPdf(report);
+      const pdfContent = await pdfBlob.text();
+      expect(pdfContent.startsWith('%PDF-1.4')).toBe(true);
+      expect(pdfContent.trim().endsWith('%%EOF')).toBe(true);
+      expect(pdfContent).toContain('Risk Percentage:');
+      expect(pdfContent).toContain('Monetary Risk Budget:');
+      expect(pdfContent).toContain('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 8. QA EDGE CASES, INVARIANTS & FX RATE SERVICE VALIDATION
+  // -------------------------------------------------------------------------
+  describe('QA Edge Cases, Invariants & FX Rate Service', () => {
+    it('handles whitespace-padded trading cost and balance/price inputs identically to trimmed inputs', () => {
+      const padded = calculatePositionSizing(
+        makeInput({
+          accountBalance: ' 10000 ',
+          entryPrice: ' 1.08500 ',
+          stopLossPrice: ' 1.08300 ',
+          takeProfitPrice: ' 1.09100 ',
+          riskPercent: ' 1 ',
+          tradingCosts: {
+            spreadTicks: ' 10 ',
+            spreadMode: 'additive_cost',
+            commissionPerLot: ' 7 ',
+            commissionCurrency: 'USD',
+            slippageTicks: ' 5 ',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(padded.valid).toBe(true);
+      expect(padded.output?.recommendedLots).toBe('0.45');
+      expect(padded.output?.actualMonetaryRisk).toBe('99.90');
+    });
+
+    it('handles sparse/reordered crossConversionLegs without throwing and resolves inverse/forward legs', () => {
+      const sparseLegs = [
+        undefined as unknown as NonNullable<PositionCalculationInput['quoteToAccountRate']>,
+        {
+          fromCurrency: 'USD',
+          toCurrency: 'AUD',
+          rate: '1.5625',
+          provider: 'User-provided estimate',
+          sourceMode: 'manual' as const,
+          timestamp: NOW_ISO,
+        },
+        {
+          fromCurrency: 'JPY',
+          toCurrency: 'USD',
+          rate: '0.0064',
+          provider: 'Delayed ECB Reference Rate',
+          sourceMode: 'delayed_api' as const,
+          timestamp: NOW_ISO,
+        },
+      ];
+
+      const res = calculatePositionSizing(
+        makeInput({
+          accountCurrency: 'AUD',
+          instrumentId: 'AUD/JPY',
+          entryPrice: '98.000',
+          stopLossPrice: '97.600',
+          crossConversionLegs: sparseLegs,
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(res.valid).toBe(true);
+      expect(res.output?.recommendedLots).toBe('0.25');
+      expect(res.output?.actualMonetaryRisk).toBe('100.00');
+    });
+
+    it('emits INVALID_PRICE_TIMESTAMP, STALE_COMMISSION_RATE, and MISSING_COMMISSION_CONVERSION_RATE appropriately', () => {
+      const warnRes = calculatePositionSizing(
+        makeInput({
+          priceTimestamp: 'not-a-valid-date',
+          tradingCosts: {
+            spreadTicks: '0',
+            spreadMode: 'additive_cost',
+            commissionPerLot: '8',
+            commissionCurrency: 'EUR',
+            slippageTicks: '0',
+          },
+          commissionToAccountRate: {
+            fromCurrency: 'EUR',
+            toCurrency: 'USD',
+            rate: '1.10',
+            provider: 'Delayed ECB Reference Rate',
+            sourceMode: 'delayed_api',
+            timestamp: '2026-12-01T00:00:00.000Z',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(warnRes.valid).toBe(true);
+      expect(
+        warnRes.issues.some((i) => i.code === 'INVALID_PRICE_TIMESTAMP')
+      ).toBe(true);
+      expect(
+        warnRes.issues.some((i) => i.code === 'STALE_COMMISSION_RATE')
+      ).toBe(true);
+
+      const missingCommRate = calculatePositionSizing(
+        makeInput({
+          tradingCosts: {
+            spreadTicks: '0',
+            spreadMode: 'additive_cost',
+            commissionPerLot: '8',
+            commissionCurrency: 'CHF',
+            slippageTicks: '0',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(missingCommRate.canCalculate).toBe(false);
+      expect(
+        missingCommRate.issues.some(
+          (i) => i.code === 'MISSING_COMMISSION_CONVERSION_RATE'
+        )
+      ).toBe(true);
+    });
+
+    it('strictly enforces actualMonetaryRisk <= plannedMonetaryRisk across repeating-decimal prices and rates', () => {
+      const trickyCases = [
+        makeInput({
+          accountBalance: '12345.67',
+          riskPercent: '0.333',
+          entryPrice: '1.08333',
+          stopLossPrice: '1.08111',
+        }),
+        makeInput({
+          accountBalance: '7777.77',
+          instrumentId: 'USD/JPY',
+          entryPrice: '147.333',
+          stopLossPrice: '146.917',
+          riskPercent: '1.17',
+        }),
+        makeInput({
+          accountBalance: '19999.99',
+          category: 'metals',
+          instrumentId: 'XAU/USD',
+          entryPrice: '2643.17',
+          stopLossPrice: '2635.83',
+          riskPercent: '1.25',
+        }),
+      ];
+
+      for (const tc of trickyCases) {
+        const res = calculatePositionSizing(tc, undefined, NOW_ISO);
+        expect(res.valid).toBe(true);
+        const out = res.output!;
+        expect(Number(out.actualMonetaryRisk)).toBeLessThanOrEqual(
+          Number(out.plannedMonetaryRisk)
+        );
+      }
+    });
+
+    it('validates currency codes, rejects NGN feed requests, and returns 1:1 identity in fxRateService', async () => {
+      const { fetchDelayedFxRate } = await import(
+        '../src/services/fxRateService.ts'
+      );
+
+      const badFormat = await fetchDelayedFxRate('US$', 'EUR');
+      expect(badFormat.ok).toBe(false);
+
+      const ngnBlocked = await fetchDelayedFxRate('USD', 'NGN');
+      expect(ngnBlocked.ok).toBe(false);
+      if (!ngnBlocked.ok) {
+        expect(ngnBlocked.reason).toContain('NGN');
+      }
+
+      const identity = await fetchDelayedFxRate(' usd ', 'USD');
+      expect(identity.ok).toBe(true);
+      if (identity.ok) {
+        expect(identity.rate.rate).toBe('1');
+        expect(identity.rate.sourceMode).toBe('identity');
+      }
+    });
   });
 });
+

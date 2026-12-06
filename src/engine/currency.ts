@@ -36,22 +36,26 @@ function matchDirectOrInverse(
   to: string,
   nowIso: string
 ): CurrencyRateRecord | null {
-  const rFrom = record.fromCurrency.toUpperCase();
-  const rTo = record.toCurrency.toUpperCase();
+  const rFrom = record.fromCurrency.trim().toUpperCase();
+  const rTo = record.toCurrency.trim().toUpperCase();
+  const trimmedRate = record.rate.trim();
+  if (!/^\d+(\.\d+)?$/.test(trimmedRate) || Number(trimmedRate) <= 0) {
+    return null;
+  }
   const stale =
     record.sourceMode !== 'identity' &&
     record.sourceMode !== 'derived_from_entry' &&
     isRateTimestampStale(record.timestamp, nowIso);
 
   if (rFrom === from && rTo === to) {
-    return { ...record, isStale: stale };
+    return { ...record, rate: trimmedRate, isStale: stale };
   }
 
-  if (rFrom === to && rTo === from && new Decimal(record.rate).gt(0)) {
+  if (rFrom === to && rTo === from && new Decimal(trimmedRate).gt(0)) {
     return {
       fromCurrency: from,
       toCurrency: to,
-      rate: new Decimal(1).div(record.rate).toString(),
+      rate: new Decimal(1).div(trimmedRate).toString(),
       provider: `Inverse of ${rFrom}/${rTo} (${record.provider})`,
       sourceMode: record.sourceMode,
       timestamp: record.timestamp,
@@ -105,19 +109,30 @@ export function resolveConversionRate(
   }
 
   // 3. Cross-currency conversion path via two supplied legs (e.g. [A -> M, M -> B])
-  const legs = params.crossLegs ?? [];
+  const legs = (params.crossLegs ?? []).filter(
+    (leg): leg is CurrencyRateRecord =>
+      Boolean(
+        leg &&
+          leg.fromCurrency &&
+          leg.toCurrency &&
+          leg.rate &&
+          /^\d+(\.\d+)?$/.test(leg.rate.trim()) &&
+          Number(leg.rate.trim()) > 0
+      )
+  );
   if (legs.length >= 2) {
     for (const first of legs) {
-      const f1 = first.fromCurrency.toUpperCase();
-      const t1 = first.toCurrency.toUpperCase();
+      const f1 = first.fromCurrency.trim().toUpperCase();
+      const t1 = first.toCurrency.trim().toUpperCase();
+      const firstRate = first.rate.trim();
       let leg1Rate: Decimal | null = null;
       let mid: string | null = null;
 
       if (f1 === from) {
-        leg1Rate = new Decimal(first.rate);
+        leg1Rate = new Decimal(firstRate);
         mid = t1;
-      } else if (t1 === from && new Decimal(first.rate).gt(0)) {
-        leg1Rate = new Decimal(1).div(first.rate);
+      } else if (t1 === from && new Decimal(firstRate).gt(0)) {
+        leg1Rate = new Decimal(1).div(firstRate);
         mid = f1;
       }
 
@@ -126,7 +141,7 @@ export function resolveConversionRate(
       for (const second of legs) {
         if (second === first) continue;
         const matchedSecond = matchDirectOrInverse(
-          second,
+          { ...second, rate: second.rate.trim() },
           mid,
           to,
           params.nowIso
@@ -160,12 +175,13 @@ export function resolveConversionRate(
   }
 
   // 4. Exact derivation from entry price when converting Quote -> Base (fallback if no explicit rate/cross legs supplied)
+  const trimmedEntry = params.entryPrice?.trim();
   if (
     params.instrumentBaseCurrency &&
     params.instrumentQuoteCurrency &&
-    params.entryPrice &&
-    /^\d+(\.\d+)?$/.test(params.entryPrice) &&
-    new Decimal(params.entryPrice).gt(0)
+    trimmedEntry &&
+    /^\d+(\.\d+)?$/.test(trimmedEntry) &&
+    new Decimal(trimmedEntry).gt(0)
   ) {
     const instBase = params.instrumentBaseCurrency.toUpperCase();
     const instQuote = params.instrumentQuoteCurrency.toUpperCase();
@@ -175,8 +191,8 @@ export function resolveConversionRate(
         resolved: {
           fromCurrency: from,
           toCurrency: to,
-          rate: new Decimal(1).div(params.entryPrice).toString(),
-          provider: `Derived from ${instBase}/${instQuote} entry price (1 / ${params.entryPrice})`,
+          rate: new Decimal(1).div(trimmedEntry).toString(),
+          provider: `Derived from ${instBase}/${instQuote} entry price (1 / ${trimmedEntry})`,
           sourceMode: 'derived_from_entry',
           timestamp: params.nowIso,
           isStale: false,

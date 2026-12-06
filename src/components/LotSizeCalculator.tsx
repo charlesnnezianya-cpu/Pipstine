@@ -523,10 +523,19 @@ export function LotSizeCalculator() {
       } else if (target === 'commission') {
         updateField('commissionToAccountRate', record);
       } else {
+        const fromUpper = fromCurrency.toUpperCase();
+        const toUpper = toCurrency.toUpperCase();
         setInput((prev) => {
-          const legs = [...(prev.crossConversionLegs ?? [])];
-          const idx = target === 'leg1' ? 0 : 1;
-          legs[idx] = record;
+          const others = (prev.crossConversionLegs ?? []).filter(
+            (l): l is CurrencyRateRecord =>
+              Boolean(l) &&
+              !(
+                l.fromCurrency.toUpperCase() === fromUpper &&
+                l.toCurrency.toUpperCase() === toUpper
+              )
+          );
+          const legs =
+            target === 'leg1' ? [record, ...others] : [...others, record];
           return { ...prev, crossConversionLegs: legs };
         });
         markDirty();
@@ -566,14 +575,22 @@ export function LotSizeCalculator() {
     } else if (target === 'commission') {
       updateField('commissionToAccountRate', record);
     } else {
+      const fromUpper = fromCurrency.toUpperCase();
+      const toUpper = toCurrency.toUpperCase();
       setInput((prev) => {
-        const legs = [...(prev.crossConversionLegs ?? [])];
-        const idx = target === 'leg1' ? 0 : 1;
-        if (record) {
-          legs[idx] = record;
-        } else {
-          legs.splice(idx, 1);
-        }
+        const others = (prev.crossConversionLegs ?? []).filter(
+          (l): l is CurrencyRateRecord =>
+            Boolean(l) &&
+            !(
+              l.fromCurrency.toUpperCase() === fromUpper &&
+              l.toCurrency.toUpperCase() === toUpper
+            )
+        );
+        const legs = record
+          ? target === 'leg1'
+            ? [record, ...others]
+            : [...others, record]
+          : others;
         return { ...prev, crossConversionLegs: legs };
       });
       markDirty();
@@ -629,8 +646,24 @@ export function LotSizeCalculator() {
       ? 'USD'
       : 'EUR';
 
-  const leg1 = input.crossConversionLegs?.[0] ?? null;
-  const leg2 = input.crossConversionLegs?.[1] ?? null;
+  const leg1 = requiredConversionPair
+    ? input.crossConversionLegs?.find(
+        (l) =>
+          Boolean(l) &&
+          l.fromCurrency.toUpperCase() ===
+            requiredConversionPair.fromCurrency.toUpperCase() &&
+          l.toCurrency.toUpperCase() === crossBridgeCurrency.toUpperCase()
+      ) ?? null
+    : null;
+  const leg2 = requiredConversionPair
+    ? input.crossConversionLegs?.find(
+        (l) =>
+          Boolean(l) &&
+          l.fromCurrency.toUpperCase() === crossBridgeCurrency.toUpperCase() &&
+          l.toCurrency.toUpperCase() ===
+            requiredConversionPair.toCurrency.toUpperCase()
+      ) ?? null
+    : null;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start print:block">
@@ -1358,28 +1391,50 @@ export function LotSizeCalculator() {
                       />
                     </div>
                   ) : (
-                    <div>
-                      <label
-                        htmlFor="adv-profit-currency"
-                        className="block text-[11px] text-slate-400 mb-1"
-                      >
-                        Profit Currency
-                      </label>
-                      <select
-                        id="adv-profit-currency"
-                        value={effectiveProfitCurrency}
-                        onChange={(e) =>
-                          updateOverride('profitCurrency', e.target.value)
-                        }
-                        className="w-full h-9 px-2 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white focus:outline-none focus:border-blue-500"
-                      >
-                        {SUPPORTED_ACCOUNT_CURRENCIES.map((curr) => (
-                          <option key={curr} value={curr}>
-                            {curr}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <>
+                      <div>
+                        <label
+                          htmlFor="adv-point-size"
+                          className="block text-[11px] text-slate-400 mb-1"
+                        >
+                          Point Size
+                        </label>
+                        <input
+                          id="adv-point-size"
+                          type="text"
+                          inputMode="decimal"
+                          value={overrides.pointSize ?? ''}
+                          onChange={(e) =>
+                            updateOverride('pointSize', e.target.value)
+                          }
+                          placeholder={activeProfile?.pointSize || '1'}
+                          className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="adv-profit-currency"
+                          className="block text-[11px] text-slate-400 mb-1"
+                        >
+                          Profit Currency
+                        </label>
+                        <select
+                          id="adv-profit-currency"
+                          value={effectiveProfitCurrency}
+                          onChange={(e) =>
+                            updateOverride('profitCurrency', e.target.value)
+                          }
+                          className="w-full h-9 px-2 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white focus:outline-none focus:border-blue-500"
+                        >
+                          {SUPPORTED_ACCOUNT_CURRENCIES.map((curr) => (
+                            <option key={curr} value={curr}>
+                              {curr}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
                   )}
                 </div>
               </div>

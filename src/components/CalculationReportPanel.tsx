@@ -137,6 +137,10 @@ export function CalculationReportPanel({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
               <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Account Balance:</span>
+                <span className="font-mono text-slate-100 text-right">{s.accountBalance}</span>
+              </div>
+              <div className="flex justify-between gap-2">
                 <span className="text-slate-400">Instrument:</span>
                 <span className="font-mono text-slate-100 text-right">{s.instrument}</span>
               </div>
@@ -147,16 +151,42 @@ export function CalculationReportPanel({
                 </span>
               </div>
               <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Entry / Stop-Loss:</span>
+                <span className="font-mono text-slate-100 text-right">
+                  {s.entryPrice} / {s.stopLossPrice}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Take-Profit:</span>
+                <span className="font-mono text-slate-100 text-right">{s.takeProfitPrice}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Risk % / Budget:</span>
+                <span className="font-mono text-slate-100 text-right">
+                  {s.plannedRiskPercent} ({s.plannedMonetaryRisk})
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
                 <span className="text-slate-400">Position Size:</span>
                 <span className="font-mono text-blue-300 text-right">
                   {s.calculatedPositionSize}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Selected vs Actual Risk:</span>
+                <span className="text-slate-400">Actual Risk (Rounded):</span>
                 <span className="font-mono text-slate-100 text-right">
-                  {s.selectedRisk} → {s.actualMonetaryRisk}
+                  {s.actualMonetaryRisk} ({s.actualRiskPercent})
                 </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">SL / TP Distance:</span>
+                <span className="font-mono text-slate-100 text-right">
+                  {s.stopLossDistance} / {s.takeProfitDistance}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Risk-to-Reward:</span>
+                <span className="font-mono text-slate-100 text-right">{s.riskRewardRatio}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-slate-400">Spec Status:</span>
@@ -171,6 +201,10 @@ export function CalculationReportPanel({
             </div>
 
             <div className="space-y-1 pt-2 border-t border-[#1D232E] text-[11px] text-slate-400">
+              <div>
+                <span className="text-slate-300 font-medium">Contract Spec: </span>
+                <span className="font-mono">{t.contractSpecification}</span>
+              </div>
               <div>
                 <span className="text-slate-300 font-medium">Unit Values: </span>
                 <span className="font-mono">{t.unitValue}</span>
@@ -187,6 +221,12 @@ export function CalculationReportPanel({
                 <span className="text-slate-300 font-medium">Timestamps: </span>
                 <span className="font-mono">{t.dataTimestamps}</span>
               </div>
+              {t.warningsAndLimitations.length > 0 && (
+                <div className="pt-1 text-amber-300/90">
+                  <span className="font-medium">Warnings: </span>
+                  {t.warningsAndLimitations.join(' | ')}
+                </div>
+              )}
               <div className="text-slate-500 pt-1">{report.disclaimer}</div>
             </div>
           </div>
@@ -235,8 +275,10 @@ export function CalculationReportPanel({
                 <td className="py-1.5 font-mono">{s.takeProfitPrice}</td>
               </tr>
               <tr>
-                <td className="py-1.5 text-slate-600">Selected Risk Budget</td>
-                <td className="py-1.5 font-mono">{s.selectedRisk}</td>
+                <td className="py-1.5 text-slate-600">Risk Percentage / Budget</td>
+                <td className="py-1.5 font-mono">
+                  {s.plannedRiskPercent} ({s.plannedMonetaryRisk})
+                </td>
                 <td className="py-1.5 text-slate-600">Calculated Position</td>
                 <td className="py-1.5 font-mono font-bold text-sm">
                   {s.calculatedPositionSize}

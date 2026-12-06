@@ -271,6 +271,8 @@ export interface CalculationReportData {
     stopLossPrice: string;
     takeProfitPrice: string;
     selectedRisk: string;
+    plannedRiskPercent: string;
+    plannedMonetaryRisk: string;
     calculatedPositionSize: string;
     actualMonetaryRisk: string;
     actualRiskPercent: string;

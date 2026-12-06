@@ -64,8 +64,8 @@ export function computePositionRiskAndRounding(params: {
 
   const plannedMonetaryRisk =
     riskMode === 'percentage'
-      ? accountBalance.mul(new Decimal(riskPercent).div(100))
-      : new Decimal(fixedRiskAmount);
+      ? accountBalance.mul(new Decimal(riskPercent.trim()).div(100))
+      : new Decimal(fixedRiskAmount.trim());
 
   const plannedRiskPercent = plannedMonetaryRisk.div(accountBalance).mul(100);
 
@@ -79,6 +79,14 @@ export function computePositionRiskAndRounding(params: {
     .toDecimalPlaces(18, Decimal.ROUND_HALF_UP)
     .floor()
     .mul(volumeStep);
+
+  // Post-rounding safeguard: guarantee rounded lot size never breaches plannedMonetaryRisk beyond 1e-12 precision epsilon
+  if (
+    recommendedLots.gt(0) &&
+    recommendedLots.mul(totalRiskPerLot).minus(plannedMonetaryRisk).gt(new Decimal('1e-12'))
+  ) {
+    recommendedLots = recommendedLots.minus(volumeStep);
+  }
 
   let cappedAtMaxVolume = false;
   if (recommendedLots.gt(volumeMax)) {

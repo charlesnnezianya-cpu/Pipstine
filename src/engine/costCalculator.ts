@@ -23,24 +23,24 @@ export function computePerLotTradingCosts(params: {
 }): PerLotCostComputation {
   const { costs, tickValuePerLotAccount, commissionToAccountRate } = params;
 
+  const spreadRaw = costs?.spreadTicks?.trim() ?? '';
+  const commissionRaw = costs?.commissionPerLot?.trim() ?? '';
+  const slippageRaw = costs?.slippageTicks?.trim() ?? '';
+
   const spreadSupplied = Boolean(
-    costs?.spreadTicks &&
-      /^\d+(\.\d+)?$/.test(costs.spreadTicks) &&
-      Number(costs.spreadTicks) > 0
+    spreadRaw && /^\d+(\.\d+)?$/.test(spreadRaw) && Number(spreadRaw) > 0
   );
   const commissionSupplied = Boolean(
-    costs?.commissionPerLot &&
-      /^\d+(\.\d+)?$/.test(costs.commissionPerLot) &&
-      Number(costs.commissionPerLot) > 0
+    commissionRaw &&
+      /^\d+(\.\d+)?$/.test(commissionRaw) &&
+      Number(commissionRaw) > 0
   );
   const slippageSupplied = Boolean(
-    costs?.slippageTicks &&
-      /^\d+(\.\d+)?$/.test(costs.slippageTicks) &&
-      Number(costs.slippageTicks) > 0
+    slippageRaw && /^\d+(\.\d+)?$/.test(slippageRaw) && Number(slippageRaw) > 0
   );
 
   const spreadPerLotAccount = spreadSupplied
-    ? new Decimal(costs!.spreadTicks!).mul(tickValuePerLotAccount)
+    ? new Decimal(spreadRaw).mul(tickValuePerLotAccount)
     : new Decimal(0);
 
   const spreadIncludedInRisk =
@@ -51,11 +51,11 @@ export function computePerLotTradingCosts(params: {
     : new Decimal(0);
 
   const commissionPerLotAccount = commissionSupplied
-    ? new Decimal(costs!.commissionPerLot!).mul(commissionToAccountRate)
+    ? new Decimal(commissionRaw).mul(commissionToAccountRate)
     : new Decimal(0);
 
   const slippagePerLotAccount = slippageSupplied
-    ? new Decimal(costs!.slippageTicks!).mul(tickValuePerLotAccount)
+    ? new Decimal(slippageRaw).mul(tickValuePerLotAccount)
     : new Decimal(0);
 
   const totalCostPerLotForRisk = effectiveSpreadPerLotForRisk

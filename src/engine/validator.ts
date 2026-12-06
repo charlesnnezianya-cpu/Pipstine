@@ -301,11 +301,18 @@ export function validatePositionCalculation(
     }
   }
 
-  // 4. Stale market price detection (when timestamp supplied)
-  if (input.priceTimestamp) {
-    const quoteTime = Date.parse(input.priceTimestamp);
+  // 4. Stale or invalid market price timestamp detection (when supplied)
+  if (input.priceTimestamp && input.priceTimestamp.trim()) {
+    const quoteTime = Date.parse(input.priceTimestamp.trim());
     const now = Date.parse(nowIso);
-    if (!Number.isNaN(quoteTime) && !Number.isNaN(now)) {
+    if (Number.isNaN(quoteTime)) {
+      issues.push({
+        code: 'INVALID_PRICE_TIMESTAMP',
+        severity: 'warning',
+        field: 'priceTimestamp',
+        message: `Market price timestamp "${input.priceTimestamp}" could not be parsed as a valid date/time.`,
+      });
+    } else if (!Number.isNaN(now)) {
       const ageMinutes = (now - quoteTime) / (60 * 1000);
       if (ageMinutes > 15) {
         issues.push({
@@ -380,13 +387,15 @@ export function validatePositionCalculation(
       });
     } else if (
       isPositiveFiniteDecimal(input.accountBalance) &&
-      new Decimal(input.fixedRiskAmount).gt(new Decimal(input.accountBalance))
+      new Decimal(input.fixedRiskAmount.trim()).gt(
+        new Decimal(input.accountBalance.trim())
+      )
     ) {
       issues.push({
         code: 'FIXED_RISK_EXCEEDS_BALANCE',
         severity: 'error',
         field: 'fixedRiskAmount',
-        message: `Fixed monetary risk (${input.fixedRiskAmount} ${input.accountCurrency}) cannot exceed account balance (${input.accountBalance} ${input.accountCurrency}).`,
+        message: `Fixed monetary risk (${input.fixedRiskAmount.trim()} ${input.accountCurrency}) cannot exceed account balance (${input.accountBalance.trim()} ${input.accountCurrency}).`,
       });
     }
   }
@@ -396,8 +405,10 @@ export function validatePositionCalculation(
   const validSl = isPositiveFiniteDecimal(input.stopLossPrice);
 
   if (validEntry && validSl) {
-    const entry = new Decimal(input.entryPrice);
-    const sl = new Decimal(input.stopLossPrice);
+    const trimmedEntry = input.entryPrice.trim();
+    const trimmedSl = input.stopLossPrice.trim();
+    const entry = new Decimal(trimmedEntry);
+    const sl = new Decimal(trimmedSl);
 
     if (entry.eq(sl)) {
       issues.push({
@@ -411,14 +422,14 @@ export function validatePositionCalculation(
         code: 'INVALID_BUY_STOP_LOSS',
         severity: 'error',
         field: 'stopLossPrice',
-        message: `Invalid Stop-Loss for Buy position: ${input.stopLossPrice} must be below Entry Price (${input.entryPrice}).`,
+        message: `Invalid Stop-Loss for Buy position: ${trimmedSl} must be below Entry Price (${trimmedEntry}).`,
       });
     } else if (input.direction === 'sell' && sl.lt(entry)) {
       issues.push({
         code: 'INVALID_SELL_STOP_LOSS',
         severity: 'error',
         field: 'stopLossPrice',
-        message: `Invalid Stop-Loss for Sell position: ${input.stopLossPrice} must be above Entry Price (${input.entryPrice}).`,
+        message: `Invalid Stop-Loss for Sell position: ${trimmedSl} must be above Entry Price (${trimmedEntry}).`,
       });
     }
 
@@ -426,20 +437,21 @@ export function validatePositionCalculation(
       input.takeProfitPrice &&
       isPositiveFiniteDecimal(input.takeProfitPrice)
     ) {
-      const tp = new Decimal(input.takeProfitPrice);
+      const trimmedTp = input.takeProfitPrice.trim();
+      const tp = new Decimal(trimmedTp);
       if (input.direction === 'buy' && tp.lte(entry)) {
         issues.push({
           code: 'INVALID_BUY_TAKE_PROFIT',
           severity: 'error',
           field: 'takeProfitPrice',
-          message: `Invalid Take-Profit for Buy position: ${input.takeProfitPrice} must be above Entry Price (${input.entryPrice}).`,
+          message: `Invalid Take-Profit for Buy position: ${trimmedTp} must be above Entry Price (${trimmedEntry}).`,
         });
       } else if (input.direction === 'sell' && tp.gte(entry)) {
         issues.push({
           code: 'INVALID_SELL_TAKE_PROFIT',
           severity: 'error',
           field: 'takeProfitPrice',
-          message: `Invalid Take-Profit for Sell position: ${input.takeProfitPrice} must be below Entry Price (${input.entryPrice}).`,
+          message: `Invalid Take-Profit for Sell position: ${trimmedTp} must be below Entry Price (${trimmedEntry}).`,
         });
       }
     }
@@ -530,6 +542,14 @@ export function validatePositionCalculation(
 
       if (commRes.resolved) {
         commissionRate = commRes.resolved;
+        if (commissionRate.isStale) {
+          issues.push({
+            code: 'STALE_COMMISSION_RATE',
+            severity: 'warning',
+            field: 'commissionToAccountRate',
+            message: `Commission conversion rate ${commissionRate.fromCurrency} → ${commissionRate.toCurrency} timestamp (${commissionRate.timestamp}) is over 24 hours old.`,
+          });
+        }
       } else if (commRes.missingPair) {
         issues.push({
           code: 'MISSING_COMMISSION_CONVERSION_RATE',
