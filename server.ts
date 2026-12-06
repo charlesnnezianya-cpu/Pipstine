@@ -18,7 +18,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'pipstine' });
+    res.json({ ok: true, service: 'pipstine', version: '1.0.0-rc.1' });
   });
 
   app.get('/api/rates', async (req, res) => {
@@ -43,6 +43,10 @@ async function startServer() {
         error: 'Unable to retrieve delayed FX reference rate right now. Enter a manual conversion rate.',
       });
     }
+  });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
   });
 
   const isProd = process.env.NODE_ENV === 'production';

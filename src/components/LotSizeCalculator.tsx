@@ -67,7 +67,17 @@ function buildDefaultSpecOverrides(
 ): AdvancedSpecificationOverrides | null {
   if (!instrument) return null;
   const saved = savedMap[instrument.id];
-  if (saved) return saved;
+  if (saved) {
+    const validProfile =
+      !saved.selectedProfileId ||
+      instrument.profiles.length === 0 ||
+      instrument.profiles.some((p) => p.profileId === saved.selectedProfileId);
+    if (validProfile) return saved;
+    return {
+      ...saved,
+      selectedProfileId: instrument.profiles[0]?.profileId ?? '',
+    };
+  }
   return {
     selectedProfileId: instrument.profiles[0]?.profileId ?? '',
     confirmed: true,
@@ -107,11 +117,16 @@ function createInitialInput(savedMap: SavedSpecsMap): PositionCalculationInput {
 function specStatusBadgeClass(status: SpecificationVerificationStatus): string {
   switch (status) {
     case 'verified':
+    case 'verified_against_published_specification':
       return 'text-emerald-400';
+    case 'source_checked':
+      return 'text-blue-300';
     case 'user_entered':
+    case 'manually_configured':
       return 'text-blue-400';
     case 'provider_published_unverified':
       return 'text-slate-300';
+    case 'needs_review':
     case 'unsupported':
       return 'text-amber-300';
   }
@@ -120,13 +135,20 @@ function specStatusBadgeClass(status: SpecificationVerificationStatus): string {
 function specStatusText(status: SpecificationVerificationStatus): string {
   switch (status) {
     case 'verified':
-      return 'Verified';
+    case 'verified_against_published_specification':
+      return 'Verified against published spec';
+    case 'source_checked':
+      return 'Source-checked (unverified vs broker account)';
+    case 'manually_configured':
+      return 'Manually configured (unverified)';
     case 'user_entered':
       return 'User-entered (unverified)';
     case 'provider_published_unverified':
       return 'Provider-published (unverified)';
+    case 'needs_review':
+      return 'Needs specification review';
     case 'unsupported':
-      return 'Manual specification required';
+      return 'Manual venue specification required';
   }
 }
 
@@ -258,6 +280,7 @@ export function LotSizeCalculator() {
 
   const effectiveProfitCurrency = (
     overrides.profitCurrency?.trim() ||
+    activeProfile?.profitCurrency ||
     selectedInstrument?.profitCurrency ||
     'USD'
   ).toUpperCase();
@@ -296,6 +319,14 @@ export function LotSizeCalculator() {
     overrides.volumeMin?.trim() ||
     activeProfile?.volumeMin ||
     effectiveVolumeStep;
+  const effectiveVolumeMax = activeProfile?.volumeMax || '500';
+  const effectivePricePrecision =
+    activeProfile?.pricePrecision ?? selectedInstrument?.priceDecimals ?? 2;
+  const effectiveProviderName = hasCustomSpecValues
+    ? 'Manual / Custom Specification'
+    : activeProfile?.providerName ?? 'Manual configuration required';
+  const effectiveSymbol =
+    activeProfile?.instrumentSymbol ?? selectedInstrument?.symbol ?? '';
   const effectivePointSize =
     selectedInstrument?.category === 'forex'
       ? null
@@ -382,25 +413,33 @@ export function LotSizeCalculator() {
     key: K,
     value: AdvancedSpecificationOverrides[K]
   ) => {
-    setInput((prev) => {
-      const current: AdvancedSpecificationOverrides =
-        prev.specificationOverrides ?? {
-          selectedProfileId: activeProfile?.profileId ?? '',
-          confirmed: true,
-        };
-      const updated: AdvancedSpecificationOverrides = {
-        ...current,
-        [key]: value,
-        confirmed: true,
-      };
-      const nextSaved = { ...savedSpecs, [prev.instrumentId]: updated };
-      setSavedSpecs(nextSaved);
-      persistSavedSpecs(nextSaved);
-      return {
-        ...prev,
-        specificationOverrides: updated,
-      };
-    });
+    const updated: AdvancedSpecificationOverrides = {
+      ...overrides,
+      [key]: value,
+      confirmed: true,
+    };
+    const nextSaved = { ...savedSpecs, [input.instrumentId]: updated };
+    setSavedSpecs(nextSaved);
+    persistSavedSpecs(nextSaved);
+    setInput((prev) => ({
+      ...prev,
+      specificationOverrides: updated,
+    }));
+    markDirty();
+  };
+
+  const handleProfileSelect = (nextProfileId: string) => {
+    const updated: AdvancedSpecificationOverrides = {
+      selectedProfileId: nextProfileId,
+      confirmed: true,
+    };
+    const nextSaved = { ...savedSpecs, [input.instrumentId]: updated };
+    setSavedSpecs(nextSaved);
+    persistSavedSpecs(nextSaved);
+    setInput((prev) => ({
+      ...prev,
+      specificationOverrides: updated,
+    }));
     markDirty();
   };
 
@@ -719,7 +758,7 @@ export function LotSizeCalculator() {
           <span className="block text-xs font-medium text-slate-300 mb-1.5">
             Asset Category
           </span>
-          <div className="grid grid-cols-5 gap-1 p-1 bg-[#161B22] border border-[#262D3B] rounded-lg">
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 p-1 bg-[#161B22] border border-[#262D3B] rounded-lg">
             {ASSET_CATEGORIES.map((cat) => (
               <button
                 key={cat.id}
@@ -753,25 +792,44 @@ export function LotSizeCalculator() {
 
           {/* Compact Specification Summary */}
           {selectedInstrument && (
-            <div className="px-3.5 py-2.5 bg-[#12161E] border border-[#222834] rounded-lg space-y-1.5">
+            <div className="px-3.5 py-2.5 bg-[#12161E] border border-[#222834] rounded-lg space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className="font-medium text-slate-200 truncate">
-                  {hasCustomSpecValues
-                    ? activeProfile
-                      ? `${activeProfile.label.split('(')[0].trim()} (Custom)`
-                      : 'Manual Specification'
-                    : activeProfile?.label ?? 'Manual Specification Required'}
+                  {effectiveProviderName}
+                  {effectiveSymbol ? (
+                    <span className="ml-1.5 font-mono text-slate-400">
+                      [{effectiveSymbol}]
+                    </span>
+                  ) : null}
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowAdvanced(true)}
                   className="text-blue-400 hover:text-blue-300 font-medium shrink-0 cursor-pointer"
                 >
-                  {selectedInstrument.profiles.length > 1
-                    ? 'Switch / Customize'
-                    : 'Customize in Advanced'}
+                  {showAdvanced ? 'Editing in Advanced' : 'View / Customize'}
                 </button>
               </div>
+
+              {selectedInstrument.profiles.length > 1 && (
+                <div>
+                  <select
+                    aria-label="Provider specification profile"
+                    value={
+                      overrides.selectedProfileId ||
+                      selectedInstrument.profiles[0].profileId
+                    }
+                    onChange={(e) => handleProfileSelect(e.target.value)}
+                    className="w-full h-8 px-2 bg-[#0B0E13] border border-[#262D3B] rounded text-[11px] text-slate-200 focus:outline-none focus:border-blue-500"
+                  >
+                    {selectedInstrument.profiles.map((prof) => (
+                      <option key={prof.profileId} value={prof.profileId}>
+                        {prof.providerName} — {prof.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {manualMissingFields.length > 0 ? (
                 <div className="text-[11px] text-amber-300 space-y-1">
@@ -812,8 +870,15 @@ export function LotSizeCalculator() {
                     )
                   )}
                   <span>
-                    Min/Step: {effectiveVolumeMin}/{effectiveVolumeStep}
+                    Vol: {effectiveVolumeMin}–{effectiveVolumeMax} (step{' '}
+                    {effectiveVolumeStep})
                   </span>
+                  <span>
+                    Profit: {effectiveProfitCurrency} · {effectivePricePrecision}dp
+                  </span>
+                  {activeProfile?.lastVerificationDate && !hasCustomSpecValues && (
+                    <span>Checked: {activeProfile.lastVerificationDate}</span>
+                  )}
                   <span className={specStatusBadgeClass(summaryStatus)}>
                     {specStatusText(summaryStatus)}
                   </span>
@@ -1226,9 +1291,7 @@ export function LotSizeCalculator() {
                       overrides.selectedProfileId ||
                       selectedInstrument.profiles[0].profileId
                     }
-                    onChange={(e) =>
-                      updateOverride('selectedProfileId', e.target.value)
-                    }
+                    onChange={(e) => handleProfileSelect(e.target.value)}
                     className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs text-white focus:outline-none focus:border-blue-500"
                   >
                     {selectedInstrument.profiles.map((prof) => (
@@ -1678,8 +1741,31 @@ export function LotSizeCalculator() {
                       )}
                   </div>
                   <div>
+                    Provider: <span className="text-slate-200">{activeProfile.providerName}</span>{' '}
+                    · Symbol: <span className="font-mono text-slate-200">{activeProfile.instrumentSymbol}</span>{' '}
+                    · Precision: <span className="font-mono">{activeProfile.pricePrecision} dp</span>
+                  </div>
+                  <div>
                     Source: {activeProfile.authoritativeSource} (
                     {activeProfile.sourceReference})
+                  </div>
+                  <div>
+                    Source URL:{' '}
+                    {activeProfile.sourceUrl &&
+                    activeProfile.sourceUrl.startsWith('https://') ? (
+                      <a
+                        href={activeProfile.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-blue-400 hover:text-blue-300 underline break-all"
+                      >
+                        {activeProfile.sourceUrl}
+                      </a>
+                    ) : (
+                      <span>
+                        Venue-dependent (no single centralized URL; verify on your broker)
+                      </span>
+                    )}
                   </div>
                   <div className="font-mono">
                     Version: {activeProfile.version} · Checked{' '}
@@ -1799,7 +1885,7 @@ export function LotSizeCalculator() {
                   </div>
 
                   {/* Key Metrics Grid */}
-                  <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
                     <div>
                       <dt className="text-xs text-slate-400">
                         Actual Risk (Rounded)
@@ -1936,10 +2022,14 @@ export function LotSizeCalculator() {
                     </h3>
                     <div className="divide-y divide-[#1C222D] text-xs">
                       <div className="py-2 flex items-center justify-between gap-2">
-                        <span className="text-slate-400">Active Profile</span>
+                        <span className="text-slate-400">Provider / Symbol</span>
                         <div className="text-right">
                           <span className="text-slate-100">
-                            {out.resolvedSpec.profileLabel}
+                            {out.resolvedSpec.providerName}
+                          </span>
+                          <span className="mx-1.5 text-slate-600">·</span>
+                          <span className="font-mono text-slate-300">
+                            {out.resolvedSpec.instrumentSymbol}
                           </span>
                         </div>
                       </div>
@@ -1967,17 +2057,21 @@ export function LotSizeCalculator() {
                           Tick / Volume Rules
                         </span>
                         <div className="text-right font-mono text-slate-100">
-                          Tick {out.resolvedSpec.tickSize} · Step{' '}
-                          {out.resolvedSpec.volumeStep} · Min{' '}
-                          {out.resolvedSpec.volumeMin}
+                          Tick {out.resolvedSpec.tickSize} · Min{' '}
+                          {out.resolvedSpec.volumeMin} · Max{' '}
+                          {out.resolvedSpec.volumeMax} · Step{' '}
+                          {out.resolvedSpec.volumeStep}
                         </div>
                       </div>
 
                       <div className="py-2 flex items-center justify-between gap-2">
-                        <span className="text-slate-400">Spec Version</span>
+                        <span className="text-slate-400">
+                          Profit / Precision / Checked
+                        </span>
                         <div className="text-right font-mono text-slate-300">
-                          {out.resolvedSpec.version} (
-                          {out.resolvedSpec.lastVerificationDate})
+                          {out.resolvedSpec.profitCurrency} ·{' '}
+                          {out.resolvedSpec.pricePrecision}dp ·{' '}
+                          {out.resolvedSpec.lastVerificationDate}
                         </div>
                       </div>
 

@@ -23,6 +23,10 @@ export type RateSourceMode =
 export type SpecificationVerificationStatus =
   | 'verified'
   | 'provider_published_unverified'
+  | 'source_checked'
+  | 'verified_against_published_specification'
+  | 'manually_configured'
+  | 'needs_review'
   | 'user_entered'
   | 'unsupported';
 
@@ -44,6 +48,8 @@ export interface SpecificationRevision {
 export interface VenueSpecificationProfile {
   profileId: string;
   label: string;
+  providerName: string;
+  instrumentSymbol: string;
   contractSize: string;
   contractUnit: string;
   tickSize: string;
@@ -61,9 +67,12 @@ export interface VenueSpecificationProfile {
   volumeMax: string;
   volumeStep: string;
   volumePrecision: number;
+  profitCurrency: string;
+  pricePrecision: number;
   marginMethod: string;
   authoritativeSource: string;
   sourceReference: string;
+  sourceUrl: string | null;
   lastVerificationDate: string;
   version: string;
   verificationStatus: SpecificationVerificationStatus;
@@ -170,6 +179,8 @@ export interface ResolvedSpecification {
   instrumentId: string;
   category: AssetCategory;
   profileLabel: string;
+  providerName: string;
+  instrumentSymbol: string;
   contractSize: string;
   contractUnit: string;
   tickSize: string;
@@ -179,6 +190,7 @@ export interface ResolvedSpecification {
   pointSize: string | null;
   pointValueProfitCurrency: string | null;
   profitCurrency: string;
+  pricePrecision: number;
   volumeMin: string;
   volumeMax: string;
   volumeStep: string;
@@ -186,6 +198,7 @@ export interface ResolvedSpecification {
   marginMethod: string;
   authoritativeSource: string;
   sourceReference: string;
+  sourceUrl: string | null;
   lastVerificationDate: string;
   version: string;
   verificationStatus: SpecificationVerificationStatus;

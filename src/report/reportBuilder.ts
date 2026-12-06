@@ -106,9 +106,9 @@ export function buildCalculationReport(
       estimatedNetRisk: `${out.estimatedNetRiskAfterCosts} ${input.accountCurrency}`,
     },
     technicalDetails: {
-      contractSpecification: `${spec.contractSize} ${spec.contractUnit} per 1.00 lot/contract (${spec.profileLabel})`,
+      contractSpecification: `${spec.providerName} [${spec.instrumentSymbol}] — ${spec.contractSize} ${spec.contractUnit} per 1.00 lot/contract | Profit: ${spec.profitCurrency} | Price precision: ${spec.pricePrecision} dp`,
       specificationStatus: formatSpecStatusLabel(spec.verificationStatus),
-      specificationSource: `${spec.authoritativeSource} — ${spec.sourceReference}`,
+      specificationSource: `${spec.authoritativeSource} — ${spec.sourceReference}${spec.sourceUrl ? ` (${spec.sourceUrl})` : ''}`,
       specificationVersion: `${spec.version} (checked ${spec.lastVerificationDate})`,
       unitValue: unitValueParts.join(' | '),
       currencyConversionRate: `1 ${rate.fromCurrency} = ${rate.rate} ${rate.toCurrency}${pathSuffix}`,

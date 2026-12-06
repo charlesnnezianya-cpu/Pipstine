@@ -73,7 +73,7 @@ export function calculatePositionSizing(
         stopLossPrice,
         spec,
         profitToAccountRate,
-        priceDecimals: inst.priceDecimals,
+        priceDecimals: spec.pricePrecision,
       });
       break;
     case 'metals':
@@ -82,7 +82,7 @@ export function calculatePositionSizing(
         stopLossPrice,
         spec,
         profitToAccountRate,
-        priceDecimals: inst.priceDecimals,
+        priceDecimals: spec.pricePrecision,
       });
       break;
     case 'indices':
@@ -91,7 +91,7 @@ export function calculatePositionSizing(
         stopLossPrice,
         spec,
         profitToAccountRate,
-        priceDecimals: inst.priceDecimals,
+        priceDecimals: spec.pricePrecision,
       });
       break;
     case 'energy':
@@ -101,7 +101,7 @@ export function calculatePositionSizing(
         stopLossPrice,
         spec,
         profitToAccountRate,
-        priceDecimals: inst.priceDecimals,
+        priceDecimals: spec.pricePrecision,
       });
       break;
   }

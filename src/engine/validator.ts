@@ -42,12 +42,23 @@ function resolveInstrumentSpecification(
   const issues: ValidationIssue[] = [];
   const overrides = input.specificationOverrides ?? null;
 
+  const requestedProfileId = overrides?.selectedProfileId?.trim();
+  const matchedRequestedProfile = requestedProfileId
+    ? instrument.profiles.find((p) => p.profileId === requestedProfileId)
+    : undefined;
+
+  if (requestedProfileId && !matchedRequestedProfile && instrument.profiles.length > 0) {
+    issues.push({
+      code: 'UNKNOWN_SPECIFICATION_PROFILE',
+      severity: 'error',
+      field: 'specificationOverrides.selectedProfileId',
+      message: `Specification profile "${requestedProfileId}" is not recognized for ${instrument.id}. Select a valid provider profile or clear the selection.`,
+    });
+    return { spec: null, issues };
+  }
+
   const selectedProfile =
-    (overrides?.selectedProfileId
-      ? instrument.profiles.find(
-          (p) => p.profileId === overrides.selectedProfileId
-        )
-      : undefined) ??
+    matchedRequestedProfile ??
     (!instrument.requiresSpecificationConfirmation
       ? instrument.profiles[0]
       : undefined);
@@ -111,9 +122,12 @@ function resolveInstrumentSpecification(
     overrides?.contractSize?.trim() || selectedProfile?.contractSize || '';
   const tickSize =
     overrides?.tickSize?.trim() || selectedProfile?.tickSize || '';
+  const hasSizeOrTickOverride = Boolean(
+    overrides?.contractSize?.trim() || overrides?.tickSize?.trim()
+  );
   const tickValueOverride =
     overrides?.tickValueOverride?.trim() ||
-    selectedProfile?.tickValueOverride ||
+    (!hasSizeOrTickOverride ? selectedProfile?.tickValueOverride : null) ||
     null;
   const pipSize =
     instrument.category === 'forex'
@@ -124,7 +138,9 @@ function resolveInstrumentSpecification(
       ? null
       : overrides?.pointSize?.trim() || selectedProfile?.pointSize || '1';
   const profitCurrency = (
-    overrides?.profitCurrency?.trim() || instrument.profitCurrency
+    overrides?.profitCurrency?.trim() ||
+    selectedProfile?.profitCurrency ||
+    instrument.profitCurrency
   ).toUpperCase();
   const volumeStep =
     overrides?.volumeStep?.trim() || selectedProfile?.volumeStep || '';
@@ -221,6 +237,10 @@ function resolveInstrumentSpecification(
           ? `${selectedProfile.label} (Custom overrides)`
           : 'Manual user specification'
         : selectedProfile?.label ?? 'Manual user specification',
+      providerName: isCustomModified
+        ? 'User-entered manual configuration'
+        : selectedProfile?.providerName ?? 'User-entered manual configuration',
+      instrumentSymbol: selectedProfile?.instrumentSymbol ?? instrument.symbol,
       contractSize,
       contractUnit: selectedProfile?.contractUnit ?? 'units',
       tickSize,
@@ -230,6 +250,7 @@ function resolveInstrumentSpecification(
       pointSize,
       pointValueProfitCurrency,
       profitCurrency,
+      pricePrecision: selectedProfile?.pricePrecision ?? instrument.priceDecimals,
       volumeMin,
       volumeMax,
       volumeStep,
@@ -242,8 +263,13 @@ function resolveInstrumentSpecification(
       sourceReference: isCustomModified
         ? 'Entered manually by operator (unverified)'
         : selectedProfile?.sourceReference ?? 'User-entered manual specification',
-      lastVerificationDate: selectedProfile?.lastVerificationDate ?? 'User-entered',
-      version: selectedProfile?.version ?? 'user-manual',
+      sourceUrl: isCustomModified ? null : selectedProfile?.sourceUrl ?? null,
+      lastVerificationDate: isCustomModified
+        ? 'User-entered'
+        : selectedProfile?.lastVerificationDate ?? 'User-entered',
+      version: isCustomModified
+        ? 'user-manual'
+        : selectedProfile?.version ?? 'user-manual',
       verificationStatus,
       previousVersions: selectedProfile?.previousVersions ?? [],
     },
