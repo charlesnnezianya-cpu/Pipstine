@@ -16,6 +16,7 @@ export function PairSelector({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerBtnRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const selected = instruments.find((i) => i.id === value);
@@ -44,7 +45,12 @@ export function PairSelector({
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpen(false);
+        setOpen((wasOpen) => {
+          if (wasOpen) {
+            setTimeout(() => triggerBtnRef.current?.focus(), 0);
+          }
+          return false;
+        });
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -66,6 +72,7 @@ export function PairSelector({
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={triggerBtnRef}
         type="button"
         id="instrument-select"
         aria-haspopup="listbox"
@@ -102,10 +109,11 @@ export function PairSelector({
               <input
                 ref={searchInputRef}
                 type="text"
+                aria-label="Search instruments"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search symbol or name..."
-                className="w-full h-9 pl-8 pr-3 bg-[#0B0E13] border border-[#252C3A] rounded-md text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                className="w-full h-10 pl-8 pr-3 bg-[#0B0E13] border border-[#252C3A] rounded-md text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
               />
             </div>
           </div>
@@ -132,7 +140,7 @@ export function PairSelector({
                         onChange(inst.id);
                         setOpen(false);
                       }}
-                      className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                      className={`w-full px-3.5 py-2.5 min-h-[44px] sm:min-h-[40px] text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-blue-600/15 text-white'
                           : 'hover:bg-[#191F2B] text-slate-200'

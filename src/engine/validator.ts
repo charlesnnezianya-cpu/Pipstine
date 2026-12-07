@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js';
+import Decimal, { parsePositiveDecimal } from './decimal.ts';
 import {
   CurrencyRateRecord,
   InstrumentDefinition,
@@ -23,11 +23,7 @@ export interface ValidationOutcome {
 }
 
 function isPositiveFiniteDecimal(val: string | undefined | null): boolean {
-  if (!val) return false;
-  const trimmed = val.trim();
-  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return false;
-  const num = Number(trimmed);
-  return Number.isFinite(num) && num > 0;
+  return parsePositiveDecimal(val) !== null;
 }
 
 function countDecimals(val: string): number {
@@ -89,8 +85,8 @@ function resolveInstrumentSpecification(
         field: 'specificationOverrides',
         message:
           missingFields.length > 0
-            ? `${instrument.displayName} (${instrument.id}) requires manual specification in Advanced Details: ${missingFields.join(', ')}.`
-            : `${instrument.displayName} (${instrument.id}) manual specification requires confirmation in Advanced Details.`,
+            ? `${instrument.displayName} (${instrument.id}) requires manual specification in Trading Costs & Custom Options: ${missingFields.join(', ')}.`
+            : `${instrument.displayName} (${instrument.id}) manual specification requires confirmation in Trading Costs & Custom Options.`,
       });
       return { spec: null, issues };
     }
@@ -103,7 +99,7 @@ function resolveInstrumentSpecification(
       code: 'SPECIFICATION_CONFIRMATION_REQUIRED',
       severity: 'error',
       field: 'specificationOverrides',
-      message: `${instrument.displayName} (${instrument.id}) requires selecting a specification profile or entering manual contract fields in Advanced Details.`,
+      message: `${instrument.displayName} (${instrument.id}) requires selecting a contract profile or entering manual contract fields.`,
     });
     return { spec: null, issues };
   }
@@ -188,6 +184,14 @@ function resolveInstrumentSpecification(
       message: 'Tick value override must be a positive finite number.',
     });
   }
+  if (pipSize !== null && !isPositiveFiniteDecimal(pipSize)) {
+    issues.push({
+      code: 'INVALID_PIP_SIZE',
+      severity: 'error',
+      field: 'specificationOverrides.pipSize',
+      message: 'Pip size must be a positive finite number.',
+    });
+  }
   if (pointSize && !isPositiveFiniteDecimal(pointSize)) {
     issues.push({
       code: 'INVALID_POINT_SIZE',
@@ -196,20 +200,49 @@ function resolveInstrumentSpecification(
       message: 'Point size must be a positive finite number.',
     });
   }
+  if (!/^[A-Z]{3,5}$/.test(profitCurrency)) {
+    issues.push({
+      code: 'INVALID_PROFIT_CURRENCY',
+      severity: 'error',
+      field: 'specificationOverrides.profitCurrency',
+      message: `Profit currency "${profitCurrency}" must be a valid 3-to-5 letter currency code.`,
+    });
+  }
+  if (
+    isPositiveFiniteDecimal(volumeMin) &&
+    isPositiveFiniteDecimal(volumeMax) &&
+    new Decimal(volumeMin).gt(new Decimal(volumeMax))
+  ) {
+    issues.push({
+      code: 'INVALID_VOLUME_BOUNDS',
+      severity: 'error',
+      field: 'specificationOverrides.volumeMin',
+      message: `Minimum volume (${volumeMin}) cannot exceed maximum volume (${volumeMax}).`,
+    });
+  }
 
   if (issues.some((i) => i.severity === 'error')) {
     return { spec: null, issues };
+  }
+
+  if (pipSize && new Decimal(tickSize).gt(new Decimal(pipSize))) {
+    issues.push({
+      code: 'TICK_EXCEEDS_PIP_SIZE',
+      severity: 'warning',
+      field: 'specificationOverrides.tickSize',
+      message: `Tick size (${tickSize}) is larger than pip size (${pipSize}). Verify instrument tick/pip convention.`,
+    });
   }
 
   const derivedTickVal = new Decimal(contractSize).mul(new Decimal(tickSize));
   const tickValueProfitCurrency = tickValueOverride ?? derivedTickVal.toString();
   const pointValueProfitCurrency = pointSize
     ? new Decimal(tickValueProfitCurrency)
-        .div(new Decimal(tickSize))
         .mul(new Decimal(pointSize))
+        .div(new Decimal(tickSize))
         .toString()
     : null;
-  const volumePrecision = countDecimals(volumeStep);
+  const volumePrecision = new Decimal(volumeStep).decimalPlaces();
 
   const isCustomModified = Boolean(
     overrides &&
@@ -298,9 +331,10 @@ export function validatePositionCalculation(
   }
 
   // 2. Account currency validation
+  const normalizedAccountCurrency = input.accountCurrency.trim().toUpperCase();
   if (
     !SUPPORTED_ACCOUNT_CURRENCIES.includes(
-      input.accountCurrency.toUpperCase() as (typeof SUPPORTED_ACCOUNT_CURRENCIES)[number]
+      normalizedAccountCurrency as (typeof SUPPORTED_ACCOUNT_CURRENCIES)[number]
     )
   ) {
     issues.push({
@@ -352,10 +386,11 @@ export function validatePositionCalculation(
   }
 
   // 5. Instrument lookup & specification verification
+  const normalizedInstrumentId = input.instrumentId.trim();
   const instrument =
     (customInstruments
-      ? customInstruments.find((i) => i.id === input.instrumentId)
-      : getInstrumentById(input.instrumentId)) ?? null;
+      ? customInstruments.find((i) => i.id === normalizedInstrumentId)
+      : getInstrumentById(normalizedInstrumentId)) ?? null;
 
   let resolvedSpec: ResolvedSpecification | null = null;
   if (!instrument) {
@@ -381,26 +416,27 @@ export function validatePositionCalculation(
 
   // 6. Risk budget validation
   if (input.riskMode === 'percentage') {
-    if (!isPositiveFiniteDecimal(input.riskPercent)) {
+    const riskPercentDec = parsePositiveDecimal(input.riskPercent);
+    if (!riskPercentDec) {
       issues.push({
         code: 'INVALID_RISK_PERCENT',
         severity: 'error',
         field: 'riskPercent',
         message: 'Risk percentage must be greater than 0%.',
       });
-    } else if (Number(input.riskPercent) > 100) {
+    } else if (riskPercentDec.gt(100)) {
       issues.push({
         code: 'RISK_PERCENT_EXCEEDS_100',
         severity: 'error',
         field: 'riskPercent',
         message: 'Risk percentage cannot exceed 100% of account balance.',
       });
-    } else if (Number(input.riskPercent) > 5) {
+    } else if (riskPercentDec.gt(5)) {
       issues.push({
         code: 'HIGH_RISK_WARNING',
         severity: 'warning',
         field: 'riskPercent',
-        message: `Risking ${input.riskPercent}% on a single trade exceeds typical 0.5%–2% risk guidelines.`,
+        message: `Risking ${input.riskPercent.trim()}% on a single trade exceeds typical 0.5%–2% risk guidelines.`,
       });
     }
   } else {
@@ -421,7 +457,7 @@ export function validatePositionCalculation(
         code: 'FIXED_RISK_EXCEEDS_BALANCE',
         severity: 'error',
         field: 'fixedRiskAmount',
-        message: `Fixed monetary risk (${input.fixedRiskAmount.trim()} ${input.accountCurrency}) cannot exceed account balance (${input.accountBalance.trim()} ${input.accountCurrency}).`,
+        message: `Fixed monetary risk (${input.fixedRiskAmount.trim()} ${normalizedAccountCurrency}) cannot exceed account balance (${input.accountBalance.trim()} ${normalizedAccountCurrency}).`,
       });
     }
   }
@@ -488,7 +524,7 @@ export function validatePositionCalculation(
   let commissionRate: CurrencyRateRecord | null = null;
 
   if (instrument) {
-    const accountUpper = input.accountCurrency.toUpperCase();
+    const accountUpper = normalizedAccountCurrency;
     const profitUpper = (
       resolvedSpec?.profitCurrency ||
       input.specificationOverrides?.profitCurrency?.trim() ||
@@ -508,6 +544,19 @@ export function validatePositionCalculation(
 
     if (rateRes.resolved) {
       profitRate = rateRes.resolved;
+
+      if (
+        profitRate.sourceMode !== 'identity' &&
+        profitRate.sourceMode !== 'derived_from_entry' &&
+        Number.isNaN(Date.parse(profitRate.timestamp))
+      ) {
+        issues.push({
+          code: 'INVALID_RATE_TIMESTAMP',
+          severity: 'warning',
+          field: 'quoteToAccountRate',
+          message: `Conversion rate ${profitRate.fromCurrency} → ${profitRate.toCurrency} timestamp could not be parsed as a valid date/time.`,
+        });
+      }
 
       if (profitRate.isStale) {
         issues.push({
@@ -540,7 +589,7 @@ export function validatePositionCalculation(
         field: 'quoteToAccountRate',
         message:
           accountUpper === 'NGN'
-            ? `Account currency (NGN) differs from profit currency (${profitUpper}). Enter a verified or manual ${profitUpper} → NGN conversion rate (user-provided).`
+            ? `Conversion from ${profitUpper} to NGN is required. Enter a verified or manual ${profitUpper} → NGN rate.`
             : `Missing conversion rate for ${rateRes.missingPair.fromCurrency} → ${rateRes.missingPair.toCurrency}. Fetch delayed ECB rate or enter a manual rate.`,
       });
     }
@@ -568,6 +617,18 @@ export function validatePositionCalculation(
 
       if (commRes.resolved) {
         commissionRate = commRes.resolved;
+        if (
+          commissionRate.sourceMode !== 'identity' &&
+          commissionRate.sourceMode !== 'derived_from_entry' &&
+          Number.isNaN(Date.parse(commissionRate.timestamp))
+        ) {
+          issues.push({
+            code: 'INVALID_COMMISSION_RATE_TIMESTAMP',
+            severity: 'warning',
+            field: 'commissionToAccountRate',
+            message: `Commission conversion rate ${commissionRate.fromCurrency} → ${commissionRate.toCurrency} timestamp could not be parsed as a valid date/time.`,
+          });
+        }
         if (commissionRate.isStale) {
           issues.push({
             code: 'STALE_COMMISSION_RATE',

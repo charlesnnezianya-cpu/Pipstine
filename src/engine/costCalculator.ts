@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js';
+import Decimal, { parsePositiveDecimal } from './decimal.ts';
 import {
   TradingCostBreakdown,
   TradingCostInput,
@@ -23,24 +23,16 @@ export function computePerLotTradingCosts(params: {
 }): PerLotCostComputation {
   const { costs, tickValuePerLotAccount, commissionToAccountRate } = params;
 
-  const spreadRaw = costs?.spreadTicks?.trim() ?? '';
-  const commissionRaw = costs?.commissionPerLot?.trim() ?? '';
-  const slippageRaw = costs?.slippageTicks?.trim() ?? '';
+  const spreadDec = parsePositiveDecimal(costs?.spreadTicks);
+  const commissionDec = parsePositiveDecimal(costs?.commissionPerLot);
+  const slippageDec = parsePositiveDecimal(costs?.slippageTicks);
 
-  const spreadSupplied = Boolean(
-    spreadRaw && /^\d+(\.\d+)?$/.test(spreadRaw) && Number(spreadRaw) > 0
-  );
-  const commissionSupplied = Boolean(
-    commissionRaw &&
-      /^\d+(\.\d+)?$/.test(commissionRaw) &&
-      Number(commissionRaw) > 0
-  );
-  const slippageSupplied = Boolean(
-    slippageRaw && /^\d+(\.\d+)?$/.test(slippageRaw) && Number(slippageRaw) > 0
-  );
+  const spreadSupplied = spreadDec !== null;
+  const commissionSupplied = commissionDec !== null;
+  const slippageSupplied = slippageDec !== null;
 
-  const spreadPerLotAccount = spreadSupplied
-    ? new Decimal(spreadRaw).mul(tickValuePerLotAccount)
+  const spreadPerLotAccount = spreadDec
+    ? spreadDec.mul(tickValuePerLotAccount)
     : new Decimal(0);
 
   const spreadIncludedInRisk =
@@ -50,12 +42,12 @@ export function computePerLotTradingCosts(params: {
     ? spreadPerLotAccount
     : new Decimal(0);
 
-  const commissionPerLotAccount = commissionSupplied
-    ? new Decimal(commissionRaw).mul(commissionToAccountRate)
+  const commissionPerLotAccount = commissionDec
+    ? commissionDec.mul(commissionToAccountRate)
     : new Decimal(0);
 
-  const slippagePerLotAccount = slippageSupplied
-    ? new Decimal(slippageRaw).mul(tickValuePerLotAccount)
+  const slippagePerLotAccount = slippageDec
+    ? slippageDec.mul(tickValuePerLotAccount)
     : new Decimal(0);
 
   const totalCostPerLotForRisk = effectiveSpreadPerLotForRisk

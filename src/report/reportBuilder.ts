@@ -24,11 +24,22 @@ function formatCategoryLabel(category: string): string {
 function formatSpecStatusLabel(status: string): string {
   switch (status) {
     case 'verified':
-      return 'Verified specification';
+    case 'verified_against_published_specification':
+      return 'Verified against published specification';
+    case 'source_checked':
+      return 'Source-checked (unverified vs broker account)';
+    case 'partially_source_checked':
+      return 'Partially source-checked (unverified)';
+    case 'source_not_checked':
+      return 'Source not checked';
     case 'provider_published_unverified':
       return 'Provider-published (not independently verified)';
+    case 'manually_configured':
+      return 'Manually configured (unverified)';
     case 'user_entered':
-      return 'User-entered specification';
+      return 'User-entered specification (unverified)';
+    case 'needs_review':
+      return 'Needs specification review';
     default:
       return 'Unsupported / unavailable';
   }

@@ -1,9 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownUp,
   ChevronDown,
-  History,
   RefreshCw,
   SlidersHorizontal,
   XCircle,
@@ -15,9 +14,9 @@ import {
   InstrumentDefinition,
   PositionCalculationInput,
   PositionCalculationResult,
-  SpecificationVerificationStatus,
 } from '../domain/types.ts';
 import { getRequiredConversionPair } from '../engine/currency.ts';
+import { parsePositiveDecimal } from '../engine/decimal.ts';
 import { calculatePositionSizing } from '../engine/positionEngine.ts';
 import {
   getInstrumentById,
@@ -25,6 +24,7 @@ import {
   SUPPORTED_ACCOUNT_CURRENCIES,
 } from '../registry/instruments.ts';
 import { CalculationReportPanel } from './CalculationReportPanel.tsx';
+import { CopyButton } from './CopyButton.tsx';
 import { PairSelector } from './PairSelector.tsx';
 
 const ASSET_CATEGORIES: Array<{ id: AssetCategory; label: string }> = [
@@ -114,50 +114,15 @@ function createInitialInput(savedMap: SavedSpecsMap): PositionCalculationInput {
   };
 }
 
-function specStatusBadgeClass(status: SpecificationVerificationStatus): string {
-  switch (status) {
-    case 'verified':
-    case 'verified_against_published_specification':
-      return 'text-emerald-400';
-    case 'source_checked':
-      return 'text-blue-300';
-    case 'user_entered':
-    case 'manually_configured':
-      return 'text-blue-400';
-    case 'provider_published_unverified':
-      return 'text-slate-300';
-    case 'partially_source_checked':
-      return 'text-amber-300';
-    case 'source_not_checked':
-      return 'text-slate-400';
-    case 'needs_review':
-    case 'unsupported':
-      return 'text-amber-300';
-  }
+function formatCleanProfileLabel(label: string): string {
+  return label.replace(/\s*\([^)]*\)\s*/g, '').trim();
 }
 
-function specStatusText(status: SpecificationVerificationStatus): string {
-  switch (status) {
-    case 'verified':
-    case 'verified_against_published_specification':
-      return 'Verified against published spec';
-    case 'source_checked':
-      return 'Source-checked (unverified vs broker account)';
-    case 'partially_source_checked':
-      return 'Partially source-checked (unverified)';
-    case 'source_not_checked':
-      return 'Source not checked';
-    case 'manually_configured':
-      return 'Manually configured (unverified)';
-    case 'user_entered':
-      return 'User-entered (unverified)';
-    case 'provider_published_unverified':
-      return 'Provider-published (unverified)';
-    case 'needs_review':
-      return 'Needs specification review';
-    case 'unsupported':
-      return 'Manual venue specification required';
-  }
+function formatRateForDisplay(rateStr: string): string {
+  const dec = parsePositiveDecimal(rateStr);
+  if (!dec) return rateStr;
+  if (dec.eq(1)) return '1';
+  return dec.toSignificantDigits(6).toString();
 }
 
 function getPlaceholders(instrumentId: string, direction: 'buy' | 'sell') {
@@ -264,11 +229,11 @@ export function LotSizeCalculator() {
   const [isDirtySinceCalc, setIsDirtySinceCalc] = useState(false);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [showRevisionHistory, setShowRevisionHistory] = useState(false);
   const [useCrossPath, setUseCrossPath] = useState(false);
 
   const [rateLoadingKey, setRateLoadingKey] = useState<string | null>(null);
   const [rateNotice, setRateNotice] = useState<string | null>(null);
+  const fetchSeqRef = useRef(0);
 
   const categoryInstruments = getInstrumentsByCategory(input.category);
   const selectedInstrument = getInstrumentById(input.instrumentId);
@@ -317,66 +282,6 @@ export function LotSizeCalculator() {
       manualMissingFields.push('Minimum Volume');
   }
 
-  const effectiveContractSize =
-    overrides.contractSize?.trim() || activeProfile?.contractSize || '';
-  const effectiveTickSize =
-    overrides.tickSize?.trim() || activeProfile?.tickSize || '';
-  const effectiveVolumeStep =
-    overrides.volumeStep?.trim() || activeProfile?.volumeStep || '';
-  const effectiveVolumeMin =
-    overrides.volumeMin?.trim() ||
-    activeProfile?.volumeMin ||
-    effectiveVolumeStep;
-  const effectiveVolumeMax = activeProfile?.volumeMax || '500';
-  const effectivePricePrecision =
-    activeProfile?.pricePrecision ?? selectedInstrument?.priceDecimals ?? 2;
-  const effectiveProviderName = hasCustomSpecValues
-    ? 'Manual / Custom Specification'
-    : activeProfile?.providerName ?? 'Manual configuration required';
-  const effectiveSymbol =
-    activeProfile?.instrumentSymbol ?? selectedInstrument?.symbol ?? '';
-  const effectivePointSize =
-    selectedInstrument?.category === 'forex'
-      ? null
-      : overrides.pointSize?.trim() || activeProfile?.pointSize || '1';
-  const effectivePipSize =
-    selectedInstrument?.category === 'forex'
-      ? overrides.pipSize?.trim() || activeProfile?.pipSize || null
-      : null;
-
-  let computedTickValueDisplay = '';
-  let computedPointValueDisplay = '';
-  if (
-    effectiveContractSize &&
-    effectiveTickSize &&
-    Number(effectiveContractSize) > 0 &&
-    Number(effectiveTickSize) > 0
-  ) {
-    const tickVal = overrides.tickValueOverride?.trim()
-      ? Number(overrides.tickValueOverride)
-      : activeProfile?.tickValueOverride && !overrides.contractSize && !overrides.tickSize
-        ? Number(activeProfile.tickValueOverride)
-        : Number(effectiveContractSize) * Number(effectiveTickSize);
-    if (Number.isFinite(tickVal) && tickVal > 0) {
-      computedTickValueDisplay = tickVal.toFixed(tickVal < 1 ? 4 : 2);
-      if (effectivePointSize && Number(effectivePointSize) > 0) {
-        const ptVal =
-          (tickVal / Number(effectiveTickSize)) * Number(effectivePointSize);
-        if (Number.isFinite(ptVal)) {
-          computedPointValueDisplay = ptVal.toFixed(ptVal < 1 ? 4 : 2);
-        }
-      }
-    }
-  }
-
-  const summaryStatus: SpecificationVerificationStatus = isManualOnlyInstrument
-    ? manualMissingFields.length === 0
-      ? 'user_entered'
-      : 'unsupported'
-    : hasCustomSpecValues
-      ? 'user_entered'
-      : activeProfile?.verificationStatus ?? 'provider_published_unverified';
-
   const requiredConversionPair = selectedInstrument
     ? getRequiredConversionPair({
         profitCurrency: effectiveProfitCurrency,
@@ -395,10 +300,8 @@ export function LotSizeCalculator() {
   const commCurrency = (
     input.tradingCosts?.commissionCurrency || input.accountCurrency
   ).toUpperCase();
-  const commissionHasAmount = Boolean(
-    input.tradingCosts?.commissionPerLot?.trim() &&
-      Number(input.tradingCosts.commissionPerLot) > 0
-  );
+  const commissionHasAmount =
+    parsePositiveDecimal(input.tradingCosts?.commissionPerLot) !== null;
   const needsSeparateCommissionRate = Boolean(
     commissionHasAmount &&
       commCurrency !== input.accountCurrency.toUpperCase() &&
@@ -488,6 +391,8 @@ export function LotSizeCalculator() {
   };
 
   const handleCategoryChange = (nextCategory: AssetCategory) => {
+    fetchSeqRef.current += 1;
+    setRateLoadingKey(null);
     const nextList = getInstrumentsByCategory(nextCategory);
     const firstInst = nextList[0];
     setInput((prev) => ({
@@ -503,11 +408,12 @@ export function LotSizeCalculator() {
     }));
     setUseCrossPath(false);
     setRateNotice(null);
-    setShowRevisionHistory(false);
     markDirty();
   };
 
   const handleInstrumentChange = (nextInstrumentId: string) => {
+    fetchSeqRef.current += 1;
+    setRateLoadingKey(null);
     const nextInst = getInstrumentById(nextInstrumentId);
     setInput((prev) => ({
       ...prev,
@@ -521,11 +427,12 @@ export function LotSizeCalculator() {
     }));
     setUseCrossPath(false);
     setRateNotice(null);
-    setShowRevisionHistory(false);
     markDirty();
   };
 
   const handleAccountCurrencyChange = (nextCurrency: string) => {
+    fetchSeqRef.current += 1;
+    setRateLoadingKey(null);
     setInput((prev) => ({
       ...prev,
       accountCurrency: nextCurrency,
@@ -548,6 +455,7 @@ export function LotSizeCalculator() {
     toCurrency: string,
     target: 'direct' | 'leg1' | 'leg2' | 'commission'
   ) => {
+    const requestSeq = ++fetchSeqRef.current;
     const key = `${target}:${fromCurrency}->${toCurrency}`;
     setRateLoadingKey(key);
     setRateNotice(null);
@@ -556,6 +464,7 @@ export function LotSizeCalculator() {
         `/api/rates?from=${encodeURIComponent(fromCurrency)}&to=${encodeURIComponent(toCurrency)}`
       );
       const data = await res.json();
+      if (fetchSeqRef.current !== requestSeq) return;
       if (!res.ok) {
         setRateNotice(
           data.error ||
@@ -591,11 +500,14 @@ export function LotSizeCalculator() {
         `Loaded ${fromCurrency} → ${toCurrency} = ${record.rate} (${record.provider}).`
       );
     } catch {
+      if (fetchSeqRef.current !== requestSeq) return;
       setRateNotice(
         'Could not reach delayed ECB rate service. Enter a manual conversion rate.'
       );
     } finally {
-      setRateLoadingKey(null);
+      if (fetchSeqRef.current === requestSeq) {
+        setRateLoadingKey(null);
+      }
     }
   };
 
@@ -645,6 +557,8 @@ export function LotSizeCalculator() {
   };
 
   const handleToggleCrossPath = (enabled: boolean) => {
+    fetchSeqRef.current += 1;
+    setRateLoadingKey(null);
     setUseCrossPath(enabled);
     setRateNotice(null);
     setInput((prev) => ({
@@ -664,6 +578,8 @@ export function LotSizeCalculator() {
   };
 
   const handleReset = () => {
+    fetchSeqRef.current += 1;
+    setRateLoadingKey(null);
     setInput((prev) => ({
       ...createInitialInput(savedSpecs),
       category: prev.category,
@@ -678,12 +594,12 @@ export function LotSizeCalculator() {
     setIsDirtySinceCalc(false);
     setUseCrossPath(false);
     setRateNotice(null);
-    setShowRevisionHistory(false);
   };
 
   const errors = result?.issues.filter((i) => i.severity === 'error') ?? [];
   const warnings = result?.issues.filter((i) => i.severity === 'warning') ?? [];
   const out = result?.output ?? null;
+  const calcInput = lastCalcInput ?? input;
   const placeholders = getPlaceholders(input.instrumentId, input.direction);
 
   const crossBridgeCurrency =
@@ -717,7 +633,7 @@ export function LotSizeCalculator() {
       {/* CALCULATOR FORM */}
       <form
         onSubmit={handleCalculate}
-        className="lg:col-span-6 bg-[#0F1218] border border-[#222834] rounded-xl p-6 space-y-5 print:hidden"
+        className="lg:col-span-6 bg-[#0F1218] border border-[#222834] rounded-xl p-4 sm:p-6 space-y-5 print:hidden"
       >
         {/* 1 & 2. Account Balance & Account Currency */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -763,16 +679,24 @@ export function LotSizeCalculator() {
 
         {/* 3. Asset Category */}
         <div>
-          <span className="block text-xs font-medium text-slate-300 mb-1.5">
+          <span
+            id="asset-category-label"
+            className="block text-xs font-medium text-slate-300 mb-1.5"
+          >
             Asset Category
           </span>
-          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 p-1 bg-[#161B22] border border-[#262D3B] rounded-lg">
+          <div
+            role="group"
+            aria-labelledby="asset-category-label"
+            className="grid grid-cols-3 sm:grid-cols-5 gap-1 p-1 bg-[#161B22] border border-[#262D3B] rounded-lg"
+          >
             {ASSET_CATEGORIES.map((cat) => (
               <button
                 key={cat.id}
                 type="button"
+                aria-pressed={input.category === cat.id}
                 onClick={() => handleCategoryChange(cat.id)}
-                className={`h-8 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                className={`h-9 sm:h-8 text-xs sm:text-[11px] font-semibold rounded-md transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   input.category === cat.id
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-400 hover:text-white'
@@ -784,128 +708,87 @@ export function LotSizeCalculator() {
           </div>
         </div>
 
-        {/* 4. Instrument Selection + Compact Specification Summary */}
-        <div className="space-y-2">
-          <label
-            htmlFor="instrument-select"
-            className="block text-xs font-medium text-slate-300"
-          >
-            Instrument
-          </label>
-          <PairSelector
-            instruments={categoryInstruments}
-            value={input.instrumentId}
-            onChange={handleInstrumentChange}
-          />
+        {/* 4. Instrument & Lot / Contract Type Selection */}
+        <div className="space-y-3">
+          <div>
+            <label
+              htmlFor="instrument-select"
+              className="block text-xs font-medium text-slate-300 mb-1.5"
+            >
+              Instrument
+            </label>
+            <PairSelector
+              instruments={categoryInstruments}
+              value={input.instrumentId}
+              onChange={handleInstrumentChange}
+            />
+          </div>
 
-          {/* Compact Specification Summary */}
-          {selectedInstrument && (
-            <div className="px-3.5 py-2.5 bg-[#12161E] border border-[#222834] rounded-lg space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-medium text-slate-200 truncate">
-                  {effectiveProviderName}
-                  {effectiveSymbol ? (
-                    <span className="ml-1.5 font-mono text-slate-400">
-                      [{effectiveSymbol}]
-                    </span>
-                  ) : null}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowAdvanced(true)}
-                  className="text-blue-400 hover:text-blue-300 font-medium shrink-0 cursor-pointer"
-                >
-                  {showAdvanced ? 'Editing in Advanced' : 'View / Customize'}
-                </button>
+          {selectedInstrument && selectedInstrument.profiles.length > 1 && (
+            <div>
+              <label
+                htmlFor="lot-profile-select"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
+                Lot / Contract Type
+              </label>
+              <select
+                id="lot-profile-select"
+                aria-label="Lot or contract type"
+                value={
+                  overrides.selectedProfileId ||
+                  selectedInstrument.profiles[0].profileId
+                }
+                onChange={(e) => handleProfileSelect(e.target.value)}
+                className="w-full h-11 sm:h-10 px-3 bg-[#161B22] border border-[#262D3B] rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"
+              >
+                {selectedInstrument.profiles.map((prof) => (
+                  <option key={prof.profileId} value={prof.profileId}>
+                    {formatCleanProfileLabel(prof.label)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {manualMissingFields.length > 0 && (
+            <div className="px-3.5 py-2.5 bg-[#12161E] border border-amber-800/50 rounded-lg text-[11px] text-amber-300 space-y-1">
+              <div>
+                Manual contract setup is required for{' '}
+                <span className="font-medium">
+                  {selectedInstrument?.displayName ?? selectedInstrument?.id}
+                </span>{' '}
+                before calculating.
               </div>
-
-              {selectedInstrument.profiles.length > 1 && (
-                <div>
-                  <select
-                    aria-label="Provider specification profile"
-                    value={
-                      overrides.selectedProfileId ||
-                      selectedInstrument.profiles[0].profileId
-                    }
-                    onChange={(e) => handleProfileSelect(e.target.value)}
-                    className="w-full h-8 px-2 bg-[#0B0E13] border border-[#262D3B] rounded text-[11px] text-slate-200 focus:outline-none focus:border-blue-500"
-                  >
-                    {selectedInstrument.profiles.map((prof) => (
-                      <option key={prof.profileId} value={prof.profileId}>
-                        {prof.providerName} — {prof.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {manualMissingFields.length > 0 ? (
-                <div className="text-[11px] text-amber-300 space-y-1">
-                  <div>
-                    Required manual fields:{' '}
-                    <span className="font-medium">
-                      {manualMissingFields.join(', ')}
-                    </span>{' '}
-                    (plus Profit Currency).
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvanced(true)}
-                    className="text-blue-400 hover:text-blue-300 underline cursor-pointer"
-                  >
-                    Enter specifications in Advanced Details
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono text-slate-400">
-                  <span>
-                    Size: {effectiveContractSize}{' '}
-                    {activeProfile?.contractUnit ?? 'units'}
-                  </span>
-                  <span>
-                    Tick: {effectiveTickSize}
-                    {computedTickValueDisplay
-                      ? ` (${computedTickValueDisplay} ${effectiveProfitCurrency})`
-                      : ''}
-                  </span>
-                  {effectivePipSize ? (
-                    <span>Pip: {effectivePipSize}</span>
-                  ) : (
-                    computedPointValueDisplay && (
-                      <span>
-                        Pt: {computedPointValueDisplay} {effectiveProfitCurrency}
-                      </span>
-                    )
-                  )}
-                  <span>
-                    Vol: {effectiveVolumeMin}–{effectiveVolumeMax} (step{' '}
-                    {effectiveVolumeStep})
-                  </span>
-                  <span>
-                    Profit: {effectiveProfitCurrency} · {effectivePricePrecision}dp
-                  </span>
-                  {activeProfile?.lastVerificationDate && !hasCustomSpecValues && (
-                    <span>Checked: {activeProfile.lastVerificationDate}</span>
-                  )}
-                  <span className={specStatusBadgeClass(summaryStatus)}>
-                    {specStatusText(summaryStatus)}
-                  </span>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setShowAdvanced(true)}
+                className="text-blue-400 hover:text-blue-300 underline cursor-pointer"
+              >
+                Open Trading Costs &amp; Custom Options to configure
+              </button>
             </div>
           )}
         </div>
 
         {/* 5. Trade Direction */}
         <div>
-          <span className="block text-xs font-medium text-slate-300 mb-1.5">
+          <span
+            id="trade-direction-label"
+            className="block text-xs font-medium text-slate-300 mb-1.5"
+          >
             Trade Direction
           </span>
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#161B22] border border-[#262D3B] rounded-lg">
+          <div
+            role="group"
+            aria-labelledby="trade-direction-label"
+            className="grid grid-cols-2 gap-1.5 p-1 bg-[#161B22] border border-[#262D3B] rounded-lg"
+          >
             <button
               type="button"
+              aria-pressed={input.direction === 'buy'}
               onClick={() => updateField('direction', 'buy')}
-              className={`h-9 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              className={`h-11 sm:h-9 text-xs font-semibold rounded-md transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 input.direction === 'buy'
                   ? 'bg-blue-600 text-white'
                   : 'text-slate-400 hover:text-white'
@@ -915,8 +798,9 @@ export function LotSizeCalculator() {
             </button>
             <button
               type="button"
+              aria-pressed={input.direction === 'sell'}
               onClick={() => updateField('direction', 'sell')}
-              className={`h-9 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              className={`h-11 sm:h-9 text-xs font-semibold rounded-md transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 input.direction === 'sell'
                   ? 'bg-blue-600 text-white'
                   : 'text-slate-400 hover:text-white'
@@ -987,12 +871,19 @@ export function LotSizeCalculator() {
         {/* 9 & 10. Risk Mode & Amount */}
         <div className="space-y-3 pt-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-300">Risk</span>
-            <div className="inline-flex p-0.5 bg-[#161B22] border border-[#262D3B] rounded-md">
+            <span id="risk-mode-label" className="text-xs font-medium text-slate-300">
+              Risk
+            </span>
+            <div
+              role="group"
+              aria-labelledby="risk-mode-label"
+              className="inline-flex p-0.5 bg-[#161B22] border border-[#262D3B] rounded-md"
+            >
               <button
                 type="button"
+                aria-pressed={input.riskMode === 'percentage'}
                 onClick={() => updateField('riskMode', 'percentage')}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
+                className={`px-3 py-1 text-xs font-medium rounded transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   input.riskMode === 'percentage'
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-400 hover:text-white'
@@ -1002,8 +893,9 @@ export function LotSizeCalculator() {
               </button>
               <button
                 type="button"
+                aria-pressed={input.riskMode === 'fixed'}
                 onClick={() => updateField('riskMode', 'fixed')}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
+                className={`px-3 py-1 text-xs font-medium rounded transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   input.riskMode === 'fixed'
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-400 hover:text-white'
@@ -1021,8 +913,9 @@ export function LotSizeCalculator() {
                   <button
                     key={preset}
                     type="button"
+                    aria-pressed={input.riskPercent === preset}
                     onClick={() => updateField('riskPercent', preset)}
-                    className={`h-9 text-xs font-mono font-medium rounded-md border transition-colors cursor-pointer ${
+                    className={`h-10 sm:h-9 text-xs font-mono font-medium rounded-md border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       input.riskPercent === preset
                         ? 'bg-blue-600/20 border-blue-500 text-blue-300'
                         : 'bg-[#161B22] border-[#262D3B] text-slate-300 hover:border-[#343E52]'
@@ -1100,7 +993,10 @@ export function LotSizeCalculator() {
                         }`}
                         aria-hidden="true"
                       />
-                      Fetch Delayed ECB Rate
+                      {rateLoadingKey ===
+                      `direct:${requiredConversionPair.fromCurrency}->${requiredConversionPair.toCurrency}`
+                        ? 'Fetching ECB Rate...'
+                        : 'Fetch Delayed ECB Rate'}
                     </button>
                   )}
               </div>
@@ -1110,8 +1006,8 @@ export function LotSizeCalculator() {
               <>
                 <p className="text-xs text-slate-400">
                   {requiredConversionPair.toCurrency === 'NGN'
-                    ? `Account currency (NGN) differs from profit currency (${requiredConversionPair.fromCurrency}). Enter a verified or manual rate (labeled as user-provided) or switch to 2-leg cross conversion.`
-                    : `Account currency (${requiredConversionPair.toCurrency}) differs from profit currency (${requiredConversionPair.fromCurrency}). Fetch the delayed ECB reference rate or enter a manual estimate.`}
+                    ? `Conversion from ${requiredConversionPair.fromCurrency} to NGN is required. Enter a manual conversion rate or switch to 2-leg cross conversion.`
+                    : `Conversion from ${requiredConversionPair.fromCurrency} to ${requiredConversionPair.toCurrency} is required. Fetch the delayed ECB reference rate or enter a manual estimate.`}
                 </p>
 
                 <input
@@ -1167,9 +1063,12 @@ export function LotSizeCalculator() {
                             'leg1'
                           )
                         }
-                        className="text-blue-400 hover:text-blue-300 cursor-pointer"
+                        className="text-blue-400 hover:text-blue-300 disabled:opacity-50 cursor-pointer"
                       >
-                        Fetch ECB
+                        {rateLoadingKey ===
+                        `leg1:${requiredConversionPair.fromCurrency}->${crossBridgeCurrency}`
+                          ? 'Fetching...'
+                          : 'Fetch ECB'}
                       </button>
                     )}
                   </div>
@@ -1208,9 +1107,12 @@ export function LotSizeCalculator() {
                             'leg2'
                           )
                         }
-                        className="text-blue-400 hover:text-blue-300 cursor-pointer"
+                        className="text-blue-400 hover:text-blue-300 disabled:opacity-50 cursor-pointer"
                       >
-                        Fetch ECB
+                        {rateLoadingKey ===
+                        `leg2:${crossBridgeCurrency}->${requiredConversionPair.toCurrency}`
+                          ? 'Fetching...'
+                          : 'Fetch ECB'}
                       </button>
                     )}
                   </div>
@@ -1235,7 +1137,9 @@ export function LotSizeCalculator() {
             )}
 
             {rateNotice && (
-              <p className="text-xs text-slate-300">{rateNotice}</p>
+              <p aria-live="polite" className="text-xs text-slate-300">
+                {rateNotice}
+              </p>
             )}
           </div>
         )}
@@ -1244,11 +1148,11 @@ export function LotSizeCalculator() {
           accountDiffersFromProfit &&
           selectedInstrument && (
             <div className="text-xs text-slate-400">
-              Account currency ({input.accountCurrency}) differs from profit currency ({effectiveProfitCurrency}). Conversion rate is derived from Entry Price (1 / Entry) when calculated.
+              Account currency ({input.accountCurrency}) differs from the quote currency; conversion is calculated automatically from Entry Price.
             </div>
           )}
 
-        {/* Collapsible Optional Advanced Details Drawer */}
+        {/* Collapsible Optional Trading Costs & Custom Options Drawer */}
         <div className="border-t border-[#222834] pt-3">
           <button
             type="button"
@@ -1261,7 +1165,7 @@ export function LotSizeCalculator() {
                 className="h-3.5 w-3.5 text-slate-400"
                 aria-hidden="true"
               />
-              Advanced Details (Specification Profile, Costs &amp; Timestamps)
+              Trading Costs &amp; Custom Options
             </span>
             <ChevronDown
               className={`h-4 w-4 text-slate-400 transition-transform ${
@@ -1273,133 +1177,98 @@ export function LotSizeCalculator() {
 
           {showAdvanced && (
             <div className="mt-3 p-4 bg-[#12161E] border border-[#222834] rounded-lg space-y-4">
-              {/* Saved Profile Selector for any multi-profile instrument */}
-              {selectedInstrument && selectedInstrument.profiles.length > 0 && (
-                <div className="space-y-1.5">
+              {/* Manual Contract Setup only when instrument lacks built-in presets or already has custom values */}
+              {(isManualOnlyInstrument || hasCustomSpecValues) && (
+                <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="adv-profile-select"
-                      className="text-[11px] font-medium text-slate-300"
-                    >
-                      Provider Specification Profile (Saved Automatically)
-                    </label>
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                      {isManualOnlyInstrument
+                        ? 'Manual Contract Setup (Required)'
+                        : 'Custom Contract Parameters'}
+                    </span>
                     {hasCustomSpecValues && (
                       <button
                         type="button"
                         onClick={handleResetInstrumentSpec}
                         className="text-[11px] text-blue-400 hover:text-blue-300 cursor-pointer"
                       >
-                        Reset to profile defaults
+                        {isManualOnlyInstrument
+                          ? 'Clear manual fields'
+                          : 'Reset to defaults'}
                       </button>
                     )}
                   </div>
-                  <select
-                    id="adv-profile-select"
-                    value={
-                      overrides.selectedProfileId ||
-                      selectedInstrument.profiles[0].profileId
-                    }
-                    onChange={(e) => handleProfileSelect(e.target.value)}
-                    className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs text-white focus:outline-none focus:border-blue-500"
-                  >
-                    {selectedInstrument.profiles.map((prof) => (
-                      <option key={prof.profileId} value={prof.profileId}>
-                        {prof.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
 
-              {/* Contract Specification & Manual Inputs */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                    {isManualOnlyInstrument
-                      ? 'Manual Contract Specification (Required)'
-                      : 'Contract & Volume Overrides (Optional)'}
-                  </span>
-                  {isManualOnlyInstrument && hasCustomSpecValues && (
-                    <button
-                      type="button"
-                      onClick={handleResetInstrumentSpec}
-                      className="text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
-                    >
-                      Clear manual spec
-                    </button>
+                  {isManualOnlyInstrument && (
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      Enter your venue’s contract parameters for{' '}
+                      {selectedInstrument?.displayName ?? selectedInstrument?.id}. These values are saved automatically.
+                    </p>
                   )}
-                </div>
 
-                {isManualOnlyInstrument && (
-                  <p className="text-[11px] text-slate-400 leading-relaxed">
-                    Enter your trading venue’s exact Contract Size, Tick Size, Volume Increment, Minimum Volume, and Profit Currency. These values are saved automatically for {selectedInstrument?.id}.
-                  </p>
-                )}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="adv-contract-size"
+                        className="block text-[11px] text-slate-400 mb-1"
+                      >
+                        Contract Size {isManualOnlyInstrument ? '*' : ''}
+                      </label>
+                      <input
+                        id="adv-contract-size"
+                        type="text"
+                        inputMode="decimal"
+                        value={overrides.contractSize ?? ''}
+                        onChange={(e) =>
+                          updateOverride('contractSize', e.target.value)
+                        }
+                        placeholder={activeProfile?.contractSize || 'e.g. 37500'}
+                        className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="adv-contract-size"
-                      className="block text-[11px] text-slate-400 mb-1"
-                    >
-                      Contract Size {isManualOnlyInstrument ? '*' : ''}
-                    </label>
-                    <input
-                      id="adv-contract-size"
-                      type="text"
-                      inputMode="decimal"
-                      value={overrides.contractSize ?? ''}
-                      onChange={(e) =>
-                        updateOverride('contractSize', e.target.value)
-                      }
-                      placeholder={activeProfile?.contractSize || 'e.g. 37500'}
-                      className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
+                    <div>
+                      <label
+                        htmlFor="adv-tick-size"
+                        className="block text-[11px] text-slate-400 mb-1"
+                      >
+                        Tick Size {isManualOnlyInstrument ? '*' : ''}
+                      </label>
+                      <input
+                        id="adv-tick-size"
+                        type="text"
+                        inputMode="decimal"
+                        value={overrides.tickSize ?? ''}
+                        onChange={(e) =>
+                          updateOverride('tickSize', e.target.value)
+                        }
+                        placeholder={activeProfile?.tickSize || 'e.g. 0.05'}
+                        className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
 
-                  <div>
-                    <label
-                      htmlFor="adv-tick-size"
-                      className="block text-[11px] text-slate-400 mb-1"
-                    >
-                      Tick Size {isManualOnlyInstrument ? '*' : ''}
-                    </label>
-                    <input
-                      id="adv-tick-size"
-                      type="text"
-                      inputMode="decimal"
-                      value={overrides.tickSize ?? ''}
-                      onChange={(e) =>
-                        updateOverride('tickSize', e.target.value)
-                      }
-                      placeholder={activeProfile?.tickSize || 'e.g. 0.05'}
-                      className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="adv-tick-value"
-                      className="block text-[11px] text-slate-400 mb-1"
-                    >
-                      Tick Value ({effectiveProfitCurrency})
-                    </label>
-                    <input
-                      id="adv-tick-value"
-                      type="text"
-                      inputMode="decimal"
-                      value={overrides.tickValueOverride ?? ''}
-                      onChange={(e) =>
-                        updateOverride('tickValueOverride', e.target.value)
-                      }
-                      placeholder={
-                        activeProfile?.tickValueOverride ||
-                        computedTickValueDisplay ||
-                        'Auto (Size × Tick)'
-                      }
-                      className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
+                    <div>
+                      <label
+                        htmlFor="adv-tick-value"
+                        className="block text-[11px] text-slate-400 mb-1"
+                      >
+                        Tick Value ({effectiveProfitCurrency})
+                      </label>
+                      <input
+                        id="adv-tick-value"
+                        type="text"
+                        inputMode="decimal"
+                        value={overrides.tickValueOverride ?? ''}
+                        onChange={(e) =>
+                          updateOverride('tickValueOverride', e.target.value)
+                        }
+                        placeholder={
+                          activeProfile?.tickValueOverride ||
+                          'Auto (Size × Tick)'
+                        }
+                        className="w-full h-9 px-2.5 bg-[#0B0E13] border border-[#262D3B] rounded text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
 
                   <div>
                     <label
@@ -1507,11 +1376,18 @@ export function LotSizeCalculator() {
                       </div>
                     </>
                   )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Trading Costs */}
-              <div className="space-y-2 pt-3 border-t border-[#1D232E]">
+              <div
+                className={`space-y-2 ${
+                  isManualOnlyInstrument || hasCustomSpecValues
+                    ? 'pt-3 border-t border-[#1D232E]'
+                    : ''
+                }`}
+              >
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                   Trading Costs (Optional)
                 </div>
@@ -1635,6 +1511,7 @@ export function LotSizeCalculator() {
                         input.accountCurrency !== 'NGN' && (
                           <button
                             type="button"
+                            disabled={rateLoadingKey !== null}
                             onClick={() =>
                               handleFetchEcbRate(
                                 commCurrency,
@@ -1642,9 +1519,12 @@ export function LotSizeCalculator() {
                                 'commission'
                               )
                             }
-                            className="text-blue-400 hover:text-blue-300 cursor-pointer"
+                            className="text-blue-400 hover:text-blue-300 disabled:opacity-50 cursor-pointer"
                           >
-                            Fetch ECB
+                            {rateLoadingKey ===
+                            `commission:${commCurrency}->${input.accountCurrency}`
+                              ? 'Fetching...'
+                              : 'Fetch ECB'}
                           </button>
                         )}
                     </div>
@@ -1728,84 +1608,6 @@ export function LotSizeCalculator() {
                   </div>
                 </div>
               </div>
-
-              {/* Specification Source, Version & Revision Audit */}
-              {activeProfile && (
-                <div className="pt-3 border-t border-[#1D232E] space-y-1.5 text-[11px] text-slate-400">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold uppercase tracking-wide">
-                      Specification Source &amp; Version
-                    </span>
-                    {activeProfile.previousVersions &&
-                      activeProfile.previousVersions.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setShowRevisionHistory((v) => !v)}
-                          className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 cursor-pointer"
-                        >
-                          <History className="h-3 w-3" aria-hidden="true" />
-                          {showRevisionHistory ? 'Hide history' : 'Revisions'}
-                        </button>
-                      )}
-                  </div>
-                  <div>
-                    Provider: <span className="text-slate-200">{activeProfile.providerName}</span>{' '}
-                    · Symbol: <span className="font-mono text-slate-200">{activeProfile.instrumentSymbol}</span>{' '}
-                    · Precision: <span className="font-mono">{activeProfile.pricePrecision} dp</span>
-                  </div>
-                  <div>
-                    Source: {activeProfile.authoritativeSource} (
-                    {activeProfile.sourceReference})
-                  </div>
-                  <div>
-                    Source URL:{' '}
-                    {activeProfile.sourceUrl &&
-                    activeProfile.sourceUrl.startsWith('https://') ? (
-                      <a
-                        href={activeProfile.sourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-blue-400 hover:text-blue-300 underline break-all"
-                      >
-                        {activeProfile.sourceUrl}
-                      </a>
-                    ) : (
-                      <span>
-                        Venue-dependent (no single centralized URL; verify on your broker)
-                      </span>
-                    )}
-                  </div>
-                  <div className="font-mono">
-                    Version: {activeProfile.version} · Checked{' '}
-                    {activeProfile.lastVerificationDate} · Status:{' '}
-                    <span
-                      className={specStatusBadgeClass(
-                        hasCustomSpecValues
-                          ? 'user_entered'
-                          : activeProfile.verificationStatus
-                      )}
-                    >
-                      {specStatusText(
-                        hasCustomSpecValues
-                          ? 'user_entered'
-                          : activeProfile.verificationStatus
-                      )}
-                    </span>
-                  </div>
-                  {showRevisionHistory &&
-                    activeProfile.previousVersions?.map((rev) => (
-                      <div
-                        key={rev.version}
-                        className="mt-1 p-2 bg-[#0B0E13] border border-[#1E2532] rounded text-[11px]"
-                      >
-                        <div className="font-mono text-slate-300">
-                          {rev.version} ({rev.updatedAt})
-                        </div>
-                        <div>{rev.summary}</div>
-                      </div>
-                    ))}
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -1814,14 +1616,14 @@ export function LotSizeCalculator() {
         <div className="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             type="submit"
-            className="sm:col-span-2 h-11 px-5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+            className="sm:col-span-2 h-12 sm:h-11 px-5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
           >
             Calculate Lot Size
           </button>
           <button
             type="button"
             onClick={handleReset}
-            className="h-11 px-4 bg-[#161B22] hover:bg-[#1E2430] border border-[#262D3B] text-slate-200 text-sm font-medium rounded-lg transition-colors cursor-pointer"
+            className="h-12 sm:h-11 px-4 bg-[#161B22] hover:bg-[#1E2430] border border-[#262D3B] text-slate-200 text-sm font-medium rounded-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             Reset
           </button>
@@ -1831,7 +1633,8 @@ export function LotSizeCalculator() {
       {/* RESULTS PANEL */}
       <section
         aria-label="Position sizing calculation results"
-        className="lg:col-span-6 bg-[#0F1218] border border-[#222834] rounded-xl p-6 space-y-5 print:border-0 print:bg-white print:p-0 print:col-span-12"
+        aria-live="polite"
+        className="lg:col-span-6 bg-[#0F1218] border border-[#222834] rounded-xl p-4 sm:p-6 space-y-5 print:border-0 print:bg-white print:p-0 print:col-span-12"
       >
         {!result ? (
           <div className="py-16 text-center space-y-2 print:hidden">
@@ -1872,74 +1675,194 @@ export function LotSizeCalculator() {
               )}
 
               {/* Primary Result Output */}
-              {result.canCalculate && out && (
+              {result.canCalculate && out && (() => {
+                const slDistanceDisplay = out.distances.pipDistance
+                  ? `${out.distances.pipDistance} pips`
+                  : out.distances.pointDistance
+                    ? `${out.distances.pointDistance} pts`
+                    : `${out.distances.tickDistance} ticks`;
+                const tpDistanceDisplay = out.takeProfitDistanceFormatted
+                  ? out.takeProfitDistanceFormatted.replace(/\s*\([^)]*\)/, '')
+                  : null;
+                const hasCostsOrTp = Boolean(
+                  out.costs.spreadSupplied ||
+                    out.costs.commissionSupplied ||
+                    out.costs.slippageSupplied ||
+                    out.estimatedProfitAtTakeProfit
+                );
+                const hasNonIdentityConversion =
+                  out.conversionRateUsed.fromCurrency !==
+                  out.conversionRateUsed.toCurrency;
+
+                return (
                 <div className="space-y-5">
-                  <div className="pb-5 border-b border-[#222834]">
-                    <div className="text-xs font-medium text-slate-400">
-                      Calculated Position Size
+                  {/* Calculated Position Size */}
+                  <div className="pb-5 border-b border-[#222834] space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-slate-400">
+                          Calculated Position Size
+                        </div>
+                        <div className="mt-1.5 flex items-baseline gap-2.5 flex-wrap">
+                          <span className="text-4xl font-bold font-mono text-white tracking-tight">
+                            {out.recommendedLots}
+                          </span>
+                          <span className="text-sm font-medium text-blue-400">
+                            {calcInput.category === 'forex'
+                              ? 'lots'
+                              : 'lots / contracts'}
+                          </span>
+                        </div>
+                      </div>
+                      <CopyButton
+                        value={out.recommendedLots}
+                        label="calculated position size"
+                        testId="copy-position-size"
+                      />
                     </div>
-                    <div className="mt-1.5 flex items-baseline gap-2.5">
-                      <span className="text-4xl font-bold font-mono text-white tracking-tight">
-                        {out.recommendedLots}
-                      </span>
-                      <span className="text-sm font-medium text-blue-400">
-                        {input.category === 'forex' ? 'lots' : 'lots / contracts'}
-                      </span>
+
+                    <div className="text-xs font-mono text-slate-400">
+                      {out.positionUnits} {out.positionUnitLabel}
                     </div>
-                    <div className="mt-1.5 text-xs font-mono text-slate-400">
-                      {out.positionUnits} {out.positionUnitLabel} · Unrounded:{' '}
-                      {out.rawUnroundedLots} · Step: {out.resolvedSpec.volumeStep}
+
+                    {/* Trade Setup Context */}
+                    <div className="pt-2.5 border-t border-[#1C222D] grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[11px]">
+                      <div className="min-w-0">
+                        <span className="text-slate-400">Instrument: </span>
+                        <span className="font-mono text-slate-200">
+                          {out.resolvedSpec.instrumentId}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400">Direction: </span>
+                        <span
+                          className={`font-medium ${
+                            calcInput.direction === 'buy'
+                              ? 'text-blue-300'
+                              : 'text-amber-300'
+                          }`}
+                        >
+                          {calcInput.direction === 'buy'
+                            ? 'Buy (Long)'
+                            : 'Sell (Short)'}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400">Balance: </span>
+                        <span className="font-mono text-slate-200">
+                          {calcInput.accountBalance.trim()} {calcInput.accountCurrency.trim().toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400">Entry: </span>
+                        <span className="font-mono text-slate-200">
+                          {calcInput.entryPrice.trim()}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-slate-400">Stop-Loss: </span>
+                        <span className="font-mono text-slate-200">
+                          {calcInput.stopLossPrice.trim()}
+                        </span>
+                      </div>
+                      {calcInput.takeProfitPrice?.trim() && (
+                        <div className="min-w-0">
+                          <span className="text-slate-400">Take-Profit: </span>
+                          <span className="font-mono text-slate-200">
+                            {calcInput.takeProfitPrice.trim()}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* Key Metrics Grid */}
+                  {/* Key Metrics Grid with Dedicated Copy Controls */}
                   <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
-                    <div>
-                      <dt className="text-xs text-slate-400">
-                        Actual Risk (Rounded)
-                      </dt>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-xs text-slate-400">
+                          Actual Risk (Rounded)
+                        </dt>
+                        <CopyButton
+                          value={`${out.actualMonetaryRisk} ${calcInput.accountCurrency}`}
+                          label="actual risk amount"
+                          testId="copy-actual-risk"
+                        />
+                      </div>
                       <dd className="mt-1 font-mono text-base font-semibold text-white">
-                        {out.actualMonetaryRisk} {input.accountCurrency}
+                        {out.actualMonetaryRisk} {calcInput.accountCurrency}
                       </dd>
                       <dd className="text-[11px] font-mono text-slate-400">
-                        Budget: {out.plannedMonetaryRisk} {input.accountCurrency}
+                        Actual Risk %: {out.actualRiskPercent}%
                       </dd>
                     </div>
 
-                    <div>
-                      <dt className="text-xs text-slate-400">
-                        Actual Risk Percentage
-                      </dt>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-xs text-slate-400">
+                          Requested Risk
+                        </dt>
+                        <CopyButton
+                          value={`${out.plannedMonetaryRisk} ${calcInput.accountCurrency}`}
+                          label="requested risk amount"
+                          testId="copy-requested-risk"
+                        />
+                      </div>
                       <dd className="mt-1 font-mono text-base font-semibold text-white">
-                        {out.actualRiskPercent}%
+                        {out.plannedMonetaryRisk} {calcInput.accountCurrency}
                       </dd>
                       <dd className="text-[11px] font-mono text-slate-400">
-                        Planned: {out.plannedRiskPercent}%
+                        Target Risk %: {out.plannedRiskPercent}%
                       </dd>
                     </div>
 
-                    <div>
-                      <dt className="text-xs text-slate-400">
-                        Stop-Loss Distance
-                      </dt>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-xs text-slate-400">
+                          Stop-Loss Distance
+                        </dt>
+                        <CopyButton
+                          value={slDistanceDisplay}
+                          label="stop-loss distance"
+                          testId="copy-sl-distance"
+                        />
+                      </div>
                       <dd className="mt-1 font-mono text-sm font-semibold text-white">
-                        {out.stopLossDistanceFormatted}
+                        {slDistanceDisplay}
                       </dd>
                     </div>
 
-                    <div>
-                      <dt className="text-xs text-slate-400">
-                        Take-Profit Distance
-                      </dt>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-xs text-slate-400">
+                          Take-Profit Distance
+                        </dt>
+                        {tpDistanceDisplay !== null && (
+                          <CopyButton
+                            value={tpDistanceDisplay}
+                            label="take-profit distance"
+                            testId="copy-tp-distance"
+                          />
+                        )}
+                      </div>
                       <dd className="mt-1 font-mono text-sm font-semibold text-white">
-                        {out.takeProfitDistanceFormatted ?? '—'}
+                        {tpDistanceDisplay ?? '—'}
                       </dd>
                     </div>
 
-                    <div>
-                      <dt className="text-xs text-slate-400">
-                        Risk-to-Reward Ratio
-                      </dt>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-xs text-slate-400">
+                          Risk-to-Reward Ratio
+                        </dt>
+                        {out.riskRewardRatio !== null && (
+                          <CopyButton
+                            value={`1 : ${out.riskRewardRatio}`}
+                            label="risk-to-reward ratio"
+                            testId="copy-rr-ratio"
+                          />
+                        )}
+                      </div>
                       <dd className="mt-1 font-mono text-base font-semibold text-blue-400">
                         {out.riskRewardRatio !== null
                           ? `1 : ${out.riskRewardRatio}`
@@ -1953,166 +1876,127 @@ export function LotSizeCalculator() {
                         )}
                     </div>
 
-                    <div>
-                      <dt className="text-xs text-slate-400">
-                        {out.distances.pipValuePerLotAccount
-                          ? 'Pip & Tick Value (1.00)'
-                          : out.distances.pointValuePerLotAccount
-                            ? 'Point & Tick Value (1.00)'
-                            : 'Tick Value (1.00)'}
-                      </dt>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-xs text-slate-400">
+                          {out.distances.pipValuePerLotAccount
+                            ? 'Pip Value (1.00 lot)'
+                            : out.distances.pointValuePerLotAccount
+                              ? 'Point Value (1.00 lot)'
+                              : 'Tick Value (1.00 lot)'}
+                        </dt>
+                        <CopyButton
+                          value={
+                            out.distances.pipValuePerLotAccount
+                              ? `${out.distances.pipValuePerLotAccount} ${calcInput.accountCurrency}/pip`
+                              : out.distances.pointValuePerLotAccount
+                                ? `${out.distances.pointValuePerLotAccount} ${calcInput.accountCurrency}/pt`
+                                : `${out.distances.tickValuePerLotAccount} ${calcInput.accountCurrency}/tick`
+                          }
+                          label={
+                            out.distances.pipValuePerLotAccount
+                              ? 'pip value'
+                              : out.distances.pointValuePerLotAccount
+                                ? 'point value'
+                                : 'tick value'
+                          }
+                          testId="copy-pip-value"
+                        />
+                      </div>
                       <dd className="mt-1 font-mono text-sm font-semibold text-white">
                         {out.distances.pipValuePerLotAccount
-                          ? `${out.distances.pipValuePerLotAccount} ${input.accountCurrency}/pip`
+                          ? `${out.distances.pipValuePerLotAccount} ${calcInput.accountCurrency}/pip`
                           : out.distances.pointValuePerLotAccount
-                            ? `${out.distances.pointValuePerLotAccount} ${input.accountCurrency}/pt`
-                            : `${out.distances.tickValuePerLotAccount} ${input.accountCurrency}/tick`}
-                      </dd>
-                      <dd className="text-[11px] font-mono text-slate-400">
-                        Tick ({out.resolvedSpec.tickSize}):{' '}
-                        {out.distances.tickValuePerLotAccount}{' '}
-                        {input.accountCurrency}
+                            ? `${out.distances.pointValuePerLotAccount} ${calcInput.accountCurrency}/pt`
+                            : `${out.distances.tickValuePerLotAccount} ${calcInput.accountCurrency}/tick`}
                       </dd>
                     </div>
                   </dl>
 
-                  {/* Risk vs Cost Breakdown */}
-                  <div className="p-3.5 bg-[#0B0E13] border border-[#1E2532] rounded-lg space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">
-                        Stop-Loss Price Loss (before costs)
-                      </span>
-                      <span className="font-mono text-slate-200">
-                        {out.estimatedLossAtStopLoss} {input.accountCurrency}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">
-                        Estimated Transaction Costs
-                      </span>
-                      <span className="font-mono text-slate-200">
-                        {out.costs.totalTransactionCostAccount}{' '}
-                        {input.accountCurrency}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between pt-1.5 border-t border-[#1D232E]">
-                      <span className="text-slate-200 font-medium">
-                        Estimated Net Risk (SL + Costs)
-                      </span>
-                      <span className="font-mono font-semibold text-white">
-                        {out.estimatedNetRiskAfterCosts} {input.accountCurrency}
-                      </span>
-                    </div>
-                    {out.estimatedProfitAtTakeProfit && (
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="text-slate-400">
-                          Estimated Profit at Take-Profit
-                        </span>
-                        <span className="font-mono font-semibold text-emerald-400">
-                          +{out.estimatedProfitAtTakeProfit}{' '}
-                          {input.accountCurrency}
-                          {out.estimatedNetProfitAtTakeProfit &&
-                          out.costs.totalTransactionCostAccount !== '0.00'
-                            ? ` (Net +${out.estimatedNetProfitAtTakeProfit})`
-                            : ''}
-                        </span>
-                      </div>
-                    )}
-                    <div className="text-[11px] text-slate-500 pt-1">
-                      {out.costs.costStatusSummary}
-                    </div>
-                  </div>
-
-                  {/* Calculation Transparency & Provenance Table */}
-                  <div className="pt-4 border-t border-[#222834] space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-200">
-                      Active Specification &amp; Conversion Summary
-                    </h3>
-                    <div className="divide-y divide-[#1C222D] text-xs">
-                      <div className="py-2 flex items-center justify-between gap-2">
-                        <span className="text-slate-400">Provider / Symbol</span>
-                        <div className="text-right">
-                          <span className="text-slate-100">
-                            {out.resolvedSpec.providerName}
-                          </span>
-                          <span className="mx-1.5 text-slate-600">·</span>
-                          <span className="font-mono text-slate-300">
-                            {out.resolvedSpec.instrumentSymbol}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="py-2 flex items-center justify-between gap-2">
-                        <span className="text-slate-400">Contract Size</span>
-                        <div className="text-right">
-                          <span className="font-mono text-slate-100">
-                            {out.resolvedSpec.contractSize}{' '}
-                            {out.resolvedSpec.contractUnit}
-                          </span>
-                          <span className="mx-1.5 text-slate-600">·</span>
-                          <span
-                            className={`font-medium ${specStatusBadgeClass(
-                              out.resolvedSpec.verificationStatus
-                            )}`}
-                          >
-                            {specStatusText(out.resolvedSpec.verificationStatus)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="py-2 flex items-center justify-between gap-2">
-                        <span className="text-slate-400">
-                          Tick / Volume Rules
-                        </span>
-                        <div className="text-right font-mono text-slate-100">
-                          Tick {out.resolvedSpec.tickSize} · Min{' '}
-                          {out.resolvedSpec.volumeMin} · Max{' '}
-                          {out.resolvedSpec.volumeMax} · Step{' '}
-                          {out.resolvedSpec.volumeStep}
-                        </div>
-                      </div>
-
-                      <div className="py-2 flex items-center justify-between gap-2">
-                        <span className="text-slate-400">
-                          Profit / Precision / Checked
-                        </span>
-                        <div className="text-right font-mono text-slate-300">
-                          {out.resolvedSpec.profitCurrency} ·{' '}
-                          {out.resolvedSpec.pricePrecision}dp ·{' '}
-                          {out.resolvedSpec.lastVerificationDate}
-                        </div>
-                      </div>
-
-                      <div className="py-2 space-y-1">
+                  {/* Risk, Cost & Take-Profit Breakdown (only shown when costs or TP entered) */}
+                  {hasCostsOrTp && (
+                    <div className="p-3.5 bg-[#0B0E13] border border-[#1E2532] rounded-lg space-y-1.5 text-xs">
+                      {(out.costs.spreadSupplied ||
+                        out.costs.commissionSupplied ||
+                        out.costs.slippageSupplied) && (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-400">
+                              Stop-Loss Price Loss (before costs)
+                            </span>
+                            <span className="font-mono text-slate-200 shrink-0">
+                              {out.estimatedLossAtStopLoss}{' '}
+                              {calcInput.accountCurrency}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-400">
+                              Estimated Transaction Costs
+                            </span>
+                            <span className="font-mono text-slate-200 shrink-0">
+                              {out.costs.totalTransactionCostAccount}{' '}
+                              {calcInput.accountCurrency}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#1D232E]">
+                            <span className="text-slate-200 font-medium">
+                              Estimated Net Risk (SL + Costs)
+                            </span>
+                            <span className="font-mono font-semibold text-white shrink-0">
+                              {out.estimatedNetRiskAfterCosts}{' '}
+                              {calcInput.accountCurrency}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                      {out.estimatedProfitAtTakeProfit && (
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-slate-400">
-                            Conversion Rate
+                            Estimated Profit at Take-Profit
                           </span>
-                          <div className="text-right font-mono text-slate-100">
-                            1 {out.conversionRateUsed.fromCurrency} ={' '}
-                            {Number(out.conversionRateUsed.rate).toPrecision(6)}{' '}
-                            {out.conversionRateUsed.toCurrency}
-                            {out.conversionRateUsed.path && (
-                              <span className="text-blue-300 ml-1.5">
-                                ({out.conversionRateUsed.path.join(' → ')})
-                              </span>
-                            )}
-                          </div>
+                          <span className="font-mono font-semibold text-emerald-400 shrink-0">
+                            +{out.estimatedProfitAtTakeProfit}{' '}
+                            {calcInput.accountCurrency}
+                            {out.estimatedNetProfitAtTakeProfit &&
+                            out.costs.totalTransactionCostAccount !== '0.00'
+                              ? ` (Net +${out.estimatedNetProfitAtTakeProfit})`
+                              : ''}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-slate-400 flex flex-wrap justify-between gap-1">
-                          <span>{out.conversionRateUsed.provider}</span>
-                          <span className="font-mono">
-                            {out.conversionRateUsed.timestamp
-                              .slice(0, 19)
-                              .replace('T', ' ')}{' '}
-                            UTC
-                          </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Clean Conversion Rate Summary (only when conversion applies) */}
+                  {hasNonIdentityConversion && (
+                    <div className="pt-3 border-t border-[#222834] space-y-1 text-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
+                        <span className="text-slate-400">Conversion Rate</span>
+                        <div className="sm:text-right font-mono text-slate-100 break-words">
+                          1 {out.conversionRateUsed.fromCurrency} ={' '}
+                          {formatRateForDisplay(out.conversionRateUsed.rate)}{' '}
+                          {out.conversionRateUsed.toCurrency}
+                          {out.conversionRateUsed.path && (
+                            <span className="text-blue-300 ml-1.5">
+                              ({out.conversionRateUsed.path.join(' → ')})
+                            </span>
+                          )}
                         </div>
                       </div>
+                      <div className="text-[11px] text-slate-400 flex flex-wrap justify-between gap-1">
+                        <span>{out.conversionRateUsed.provider}</span>
+                        <span className="font-mono">
+                          {out.conversionRateUsed.timestamp
+                            .slice(0, 19)
+                            .replace('T', ' ')}{' '}
+                          UTC
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* Accuracy & Conversion Warnings (Only surfaced when applicable) */}
               {warnings.length > 0 && (

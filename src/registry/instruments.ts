@@ -1346,12 +1346,30 @@ export const INSTRUMENT_REGISTRY: InstrumentDefinition[] = [
   },
 ];
 
+const INSTRUMENT_BY_ID = new Map<string, InstrumentDefinition>(
+  INSTRUMENT_REGISTRY.map((inst) => [inst.id, inst])
+);
+
+const INSTRUMENTS_BY_CATEGORY = new Map<
+  InstrumentDefinition['category'],
+  InstrumentDefinition[]
+>();
+
+for (const inst of INSTRUMENT_REGISTRY) {
+  const existing = INSTRUMENTS_BY_CATEGORY.get(inst.category);
+  if (existing) {
+    existing.push(inst);
+  } else {
+    INSTRUMENTS_BY_CATEGORY.set(inst.category, [inst]);
+  }
+}
+
 export function getInstrumentById(id: string): InstrumentDefinition | undefined {
-  return INSTRUMENT_REGISTRY.find((inst) => inst.id === id);
+  return INSTRUMENT_BY_ID.get(id.trim());
 }
 
 export function getInstrumentsByCategory(
   category: InstrumentDefinition['category']
 ): InstrumentDefinition[] {
-  return INSTRUMENT_REGISTRY.filter((inst) => inst.category === category);
+  return INSTRUMENTS_BY_CATEGORY.get(category) ?? [];
 }

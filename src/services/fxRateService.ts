@@ -1,4 +1,5 @@
 import { CurrencyRateRecord } from '../domain/types.ts';
+import Decimal from '../engine/decimal.ts';
 
 const ALLOWLISTED_FX_HOSTS = new Set(['api.frankfurter.app']);
 
@@ -87,7 +88,7 @@ export async function fetchDelayedFxRate(
       rate: {
         fromCurrency: from,
         toCurrency: to,
-        rate: String(rawRate),
+        rate: new Decimal(rawRate).toString(),
         provider: `Delayed ECB Reference Rate via Frankfurter (date: ${data.date ?? 'latest'} — not live)`,
         sourceMode: 'delayed_api',
         timestamp: new Date().toISOString(),

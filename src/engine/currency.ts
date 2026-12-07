@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js';
+import Decimal, { parsePositiveDecimal } from './decimal.ts';
 import { CurrencyRateRecord } from '../domain/types.ts';
 
 const DEFAULT_STALE_RATE_HOURS = 24;
@@ -38,8 +38,8 @@ function matchDirectOrInverse(
 ): CurrencyRateRecord | null {
   const rFrom = record.fromCurrency.trim().toUpperCase();
   const rTo = record.toCurrency.trim().toUpperCase();
-  const trimmedRate = record.rate.trim();
-  if (!/^\d+(\.\d+)?$/.test(trimmedRate) || Number(trimmedRate) <= 0) {
+  const parsedRate = parsePositiveDecimal(record.rate);
+  if (!parsedRate) {
     return null;
   }
   const stale =
@@ -48,14 +48,14 @@ function matchDirectOrInverse(
     isRateTimestampStale(record.timestamp, nowIso);
 
   if (rFrom === from && rTo === to) {
-    return { ...record, rate: trimmedRate, isStale: stale };
+    return { ...record, rate: record.rate.trim(), isStale: stale };
   }
 
-  if (rFrom === to && rTo === from && new Decimal(trimmedRate).gt(0)) {
+  if (rFrom === to && rTo === from) {
     return {
       fromCurrency: from,
       toCurrency: to,
-      rate: new Decimal(1).div(trimmedRate).toString(),
+      rate: new Decimal(1).div(parsedRate).toString(),
       provider: `Inverse of ${rFrom}/${rTo} (${record.provider})`,
       sourceMode: record.sourceMode,
       timestamp: record.timestamp,
@@ -70,8 +70,8 @@ function matchDirectOrInverse(
  * Dedicated multi-path currency conversion engine:
  * 1. Direct identity (A -> A = 1)
  * 2. Explicit supplied direct or inverse rate (A -> B or 1 / (B -> A))
- * 3. Mathematical derivation from entry price when converting Instrument Quote -> Base (e.g. USD/JPY -> JPY to USD = 1 / entry)
- * 4. Two-leg cross-currency path (e.g. GBP -> USD + USD -> NGN = GBP -> NGN)
+ * 3. Two-leg cross-currency path (e.g. GBP -> USD + USD -> NGN = GBP -> NGN)
+ * 4. Mathematical derivation from entry price when converting Instrument Quote -> Base (e.g. USD/JPY -> JPY to USD = 1 / entry)
  */
 export function resolveConversionRate(
   params: ResolveConversionParams
@@ -115,73 +115,102 @@ export function resolveConversionRate(
         leg &&
           leg.fromCurrency &&
           leg.toCurrency &&
-          leg.rate &&
-          /^\d+(\.\d+)?$/.test(leg.rate.trim()) &&
-          Number(leg.rate.trim()) > 0
+          parsePositiveDecimal(leg.rate) !== null
       )
   );
   if (legs.length >= 2) {
     for (const first of legs) {
       const f1 = first.fromCurrency.trim().toUpperCase();
       const t1 = first.toCurrency.trim().toUpperCase();
-      const firstRate = first.rate.trim();
-      let leg1Rate: Decimal | null = null;
+      if (f1 === t1) continue;
+
+      const firstDec = parsePositiveDecimal(first.rate)!;
+      let leg1Num: Decimal | null = null;
+      let leg1Den: Decimal | null = null;
       let mid: string | null = null;
 
       if (f1 === from) {
-        leg1Rate = new Decimal(firstRate);
+        leg1Num = firstDec;
+        leg1Den = new Decimal(1);
         mid = t1;
-      } else if (t1 === from && new Decimal(firstRate).gt(0)) {
-        leg1Rate = new Decimal(1).div(firstRate);
+      } else if (t1 === from) {
+        leg1Num = new Decimal(1);
+        leg1Den = firstDec;
         mid = f1;
       }
 
-      if (!leg1Rate || !mid) continue;
+      if (!leg1Num || !leg1Den || !mid || mid === to) continue;
 
       for (const second of legs) {
         if (second === first) continue;
-        const matchedSecond = matchDirectOrInverse(
-          { ...second, rate: second.rate.trim() },
-          mid,
-          to,
-          params.nowIso
-        );
-        if (matchedSecond) {
-          const combined = leg1Rate.mul(new Decimal(matchedSecond.rate));
-          const oldestTimestamp =
-            Date.parse(first.timestamp) <= Date.parse(matchedSecond.timestamp)
-              ? first.timestamp
-              : matchedSecond.timestamp;
-          const anyStale =
-            isRateTimestampStale(first.timestamp, params.nowIso) ||
-            Boolean(matchedSecond.isStale);
+        const f2 = second.fromCurrency.trim().toUpperCase();
+        const t2 = second.toCurrency.trim().toUpperCase();
+        if (f2 === t2) continue;
 
-          return {
-            resolved: {
-              fromCurrency: from,
-              toCurrency: to,
-              rate: combined.toString(),
-              provider: `Cross-path (${from}→${mid}: ${first.provider}; ${mid}→${to}: ${matchedSecond.provider})`,
-              sourceMode: 'cross_path',
-              timestamp: oldestTimestamp,
-              path: [from, mid, to],
-              isStale: anyStale,
-            },
-            missingPair: null,
-          };
+        const secondDec = parsePositiveDecimal(second.rate)!;
+        let leg2Num: Decimal | null = null;
+        let leg2Den: Decimal | null = null;
+
+        if (f2 === mid && t2 === to) {
+          leg2Num = secondDec;
+          leg2Den = new Decimal(1);
+        } else if (f2 === to && t2 === mid) {
+          leg2Num = new Decimal(1);
+          leg2Den = secondDec;
         }
+
+        if (!leg2Num || !leg2Den) continue;
+
+        const numerator = leg1Num.mul(leg2Num);
+        const denominator = leg1Den.mul(leg2Den);
+        const combined = numerator.div(denominator);
+
+        const t1Ms = Date.parse(first.timestamp);
+        const t2Ms = Date.parse(second.timestamp);
+        const oldestTimestamp =
+          Number.isNaN(t1Ms) || Number.isNaN(t2Ms)
+            ? first.timestamp || second.timestamp
+            : t1Ms <= t2Ms
+              ? first.timestamp
+              : second.timestamp;
+
+        const firstStale =
+          first.sourceMode !== 'identity' &&
+          first.sourceMode !== 'derived_from_entry' &&
+          isRateTimestampStale(first.timestamp, params.nowIso);
+        const secondStale =
+          second.sourceMode !== 'identity' &&
+          second.sourceMode !== 'derived_from_entry' &&
+          isRateTimestampStale(second.timestamp, params.nowIso);
+
+        const secondProviderLabel =
+          f2 === to && t2 === mid
+            ? `Inverse of ${f2}/${t2} (${second.provider})`
+            : second.provider;
+
+        return {
+          resolved: {
+            fromCurrency: from,
+            toCurrency: to,
+            rate: combined.toString(),
+            provider: `Cross-path (${from}→${mid}: ${first.provider}; ${mid}→${to}: ${secondProviderLabel})`,
+            sourceMode: 'cross_path',
+            timestamp: oldestTimestamp,
+            path: [from, mid, to],
+            isStale: firstStale || secondStale,
+          },
+          missingPair: null,
+        };
       }
     }
   }
 
   // 4. Exact derivation from entry price when converting Quote -> Base (fallback if no explicit rate/cross legs supplied)
-  const trimmedEntry = params.entryPrice?.trim();
+  const entryDec = parsePositiveDecimal(params.entryPrice);
   if (
     params.instrumentBaseCurrency &&
     params.instrumentQuoteCurrency &&
-    trimmedEntry &&
-    /^\d+(\.\d+)?$/.test(trimmedEntry) &&
-    new Decimal(trimmedEntry).gt(0)
+    entryDec
   ) {
     const instBase = params.instrumentBaseCurrency.toUpperCase();
     const instQuote = params.instrumentQuoteCurrency.toUpperCase();
@@ -191,8 +220,8 @@ export function resolveConversionRate(
         resolved: {
           fromCurrency: from,
           toCurrency: to,
-          rate: new Decimal(1).div(trimmedEntry).toString(),
-          provider: `Derived from ${instBase}/${instQuote} entry price (1 / ${trimmedEntry})`,
+          rate: new Decimal(1).div(entryDec).toString(),
+          provider: `Derived from ${instBase}/${instQuote} entry price (1 / ${params.entryPrice!.trim()})`,
           sourceMode: 'derived_from_entry',
           timestamp: params.nowIso,
           isStale: false,

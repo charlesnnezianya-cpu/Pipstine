@@ -50,27 +50,23 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#050608] text-white flex flex-col print:bg-white print:text-slate-900">
       <header className="border-b border-[#1D222D] print:hidden">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <span className="text-lg font-bold tracking-tight text-white">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <span className="text-lg font-bold tracking-tight text-white shrink-0">
             Pipstine
           </span>
-          <span className="text-xs text-slate-400 text-right">
-            Multi-Asset Position Sizing &amp; Risk Engine ·{' '}
-            <span className="font-mono text-slate-300">{APP_VERSION}</span>
-            <span className="hidden sm:inline text-slate-500 font-mono text-[10px] ml-1.5">
-              ({BUILD_IDENTIFIER})
-            </span>
+          <span className="text-xs text-slate-400 text-right truncate">
+            Position Sizing &amp; Risk Calculator
           </span>
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-7 print:p-0 print:max-w-none print:space-y-0">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6 sm:space-y-7 print:p-0 print:max-w-none print:space-y-0">
         <div className="space-y-1.5 print:hidden">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
             Precision in Every Position.
           </h1>
-          <p className="text-sm text-slate-400">
-            Calculate position size, risk exposure, transaction costs, and transparent contract assumptions across Forex, Metals, Indices, Energy, and Commodities.
+          <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-3xl">
+            Calculate lot size, position risk, and risk-to-reward across Forex, Metals, Indices, Energy, and Commodities.
           </p>
         </div>
 
@@ -80,12 +76,10 @@ export default function App() {
       </main>
 
       <footer className="border-t border-[#1D222D] py-4 print:hidden">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>
-            Pipstine {APP_VERSION} ({BUILD_IDENTIFIER}) · Controlled educational release for independent calculation testing.
-          </span>
-          <span>
-            Verify contract specifications and live market quotes with your execution venue before trading.
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span>Pipstine — Position Sizing &amp; Risk Calculator</span>
+          <span className="text-slate-400">
+            Verify live market quotes and broker terms before placing orders.
           </span>
         </div>
       </footer>

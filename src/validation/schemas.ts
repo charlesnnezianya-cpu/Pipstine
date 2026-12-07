@@ -1,27 +1,28 @@
 import { z } from 'zod';
+import {
+  parseNonNegativeDecimal,
+  parsePositiveDecimal,
+} from '../engine/decimal.ts';
 
 const positiveDecimalString = (label: string) =>
   z
     .string()
     .trim()
     .min(1, `${label} is required.`)
-    .refine((val) => {
-      if (!/^-?\d+(\.\d+)?$/.test(val)) return false;
-      const n = Number(val);
-      return Number.isFinite(n) && n > 0;
-    }, `${label} must be a finite positive number greater than zero.`);
+    .refine(
+      (val) => parsePositiveDecimal(val) !== null,
+      `${label} must be a finite positive number greater than zero.`
+    );
 
 const optionalNonNegativeDecimalString = (label: string) =>
   z
     .string()
     .trim()
     .optional()
-    .refine((val) => {
-      if (!val) return true;
-      if (!/^-?\d+(\.\d+)?$/.test(val)) return false;
-      const n = Number(val);
-      return Number.isFinite(n) && n >= 0;
-    }, `${label} must be a valid non-negative number.`);
+    .refine(
+      (val) => !val || parseNonNegativeDecimal(val) !== null,
+      `${label} must be a valid non-negative number.`
+    );
 
 export const CurrencyRateSchema = z.object({
   fromCurrency: z.string().trim().min(3).max(5),
@@ -53,7 +54,7 @@ export const PositionCalculationInputSchema = z.object({
     .trim()
     .optional()
     .refine(
-      (val) => !val || (/^-?\d+(\.\d+)?$/.test(val) && Number.isFinite(Number(val)) && Number(val) > 0),
+      (val) => !val || parsePositiveDecimal(val) !== null,
       'Take-profit price must be a positive number when provided.'
     ),
   priceSourceMode: z.enum(['manual', 'delayed', 'live']),

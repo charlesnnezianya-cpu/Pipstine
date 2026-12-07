@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js';
+import Decimal from './decimal.ts';
 import {
   AssetDistanceAndUnitValues,
   ResolvedSpecification,
@@ -24,21 +24,25 @@ export function computeForexDistancesAndValues(params: {
 
   const tickValueProfit = new Decimal(spec.tickValueProfitCurrency);
   const tickValuePerLotAccount = tickValueProfit.mul(profitToAccountRate);
-  const pipValuePerLotAccount = tickValuePerLotAccount
-    .div(tickSize)
-    .mul(pipSize);
+  const pipValuePerLotAccount = spec.tickValueDerived
+    ? contractSize.mul(pipSize).mul(profitToAccountRate)
+    : tickValueProfit.mul(pipSize).mul(profitToAccountRate).div(tickSize);
 
-  const slLossPerLotAccount = tickDistance.mul(tickValuePerLotAccount);
+  const slLossPerLotAccount = spec.tickValueDerived
+    ? priceDistance.mul(contractSize).mul(profitToAccountRate)
+    : tickDistance.mul(tickValuePerLotAccount);
+
+  const distanceDecimals = Math.max(priceDecimals, priceDistance.decimalPlaces());
 
   return {
-    priceDistance: priceDistance.toFixed(priceDecimals),
-    primaryDistanceValue: pipDistance.toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed(1),
+    priceDistance: priceDistance.toFixed(distanceDecimals),
+    primaryDistanceValue: pipDistance.toFixed(1),
     primaryDistanceUnit: 'pip',
-    tickDistance: tickDistance.toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed(1),
-    pipDistance: pipDistance.toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed(1),
+    tickDistance: tickDistance.toFixed(1),
+    pipDistance: pipDistance.toFixed(1),
     pointDistance: null,
-    tickValuePerLotAccount: tickValuePerLotAccount.toDecimalPlaces(6, Decimal.ROUND_HALF_UP).toFixed(4),
-    pipValuePerLotAccount: pipValuePerLotAccount.toDecimalPlaces(6, Decimal.ROUND_HALF_UP).toFixed(4),
+    tickValuePerLotAccount: tickValuePerLotAccount.toFixed(4),
+    pipValuePerLotAccount: pipValuePerLotAccount.toFixed(4),
     pointValuePerLotAccount: null,
     slLossPerLotAccount: slLossPerLotAccount.toString(),
   };

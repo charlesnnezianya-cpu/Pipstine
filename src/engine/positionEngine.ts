@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js';
+import Decimal, { parsePositiveDecimal } from './decimal.ts';
 import {
   InstrumentDefinition,
   PositionCalculationInput,
@@ -12,11 +12,6 @@ import { computeIndexDistancesAndValues } from './indexCalculator.ts';
 import { computeMetalsDistancesAndValues } from './metalsCalculator.ts';
 import { computePositionRiskAndRounding } from './riskCalculator.ts';
 import { validatePositionCalculation } from './validator.ts';
-
-Decimal.set({
-  precision: 28,
-  rounding: Decimal.ROUND_HALF_UP,
-});
 
 export function calculatePositionSizing(
   input: PositionCalculationInput,
@@ -53,11 +48,7 @@ export function calculatePositionSizing(
   const accountBalance = new Decimal(input.accountBalance.trim());
   const entryPrice = new Decimal(input.entryPrice.trim());
   const stopLossPrice = new Decimal(input.stopLossPrice.trim());
-  const trimmedTp = input.takeProfitPrice?.trim() ?? '';
-  const takeProfitPrice =
-    trimmedTp && /^\d+(\.\d+)?$/.test(trimmedTp) && Number(trimmedTp) > 0
-      ? new Decimal(trimmedTp)
-      : null;
+  const takeProfitPrice = parsePositiveDecimal(input.takeProfitPrice);
 
   const profitToAccountRate = new Decimal(profitRate.rate);
   const commissionToAccountRate = validation.commissionRate
@@ -122,15 +113,21 @@ export function calculatePositionSizing(
     };
   }
 
+  const exactTickValuePerLotAccount = new Decimal(
+    spec.tickValueProfitCurrency
+  ).mul(profitToAccountRate);
+
   const perLotCosts = computePerLotTradingCosts({
     costs: input.tradingCosts,
-    tickValuePerLotAccount: new Decimal(distances.tickValuePerLotAccount),
+    tickValuePerLotAccount: exactTickValuePerLotAccount,
     commissionToAccountRate,
   });
 
+  const normalizedAccountCurrency = input.accountCurrency.trim().toUpperCase();
+
   const riskOutcome = computePositionRiskAndRounding({
     accountBalance,
-    accountCurrency: input.accountCurrency,
+    accountCurrency: normalizedAccountCurrency,
     riskMode: input.riskMode,
     riskPercent: input.riskPercent,
     fixedRiskAmount: input.fixedRiskAmount,
@@ -153,7 +150,7 @@ export function calculatePositionSizing(
 
   const positionUnits = riskOutcome.recommendedLots
     .mul(new Decimal(spec.contractSize))
-    .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+    .toDecimalPlaces(6, Decimal.ROUND_HALF_UP)
     .toString();
 
   const hasError = issues.some((i) => i.severity === 'error');

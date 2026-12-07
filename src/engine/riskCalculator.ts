@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js';
+import Decimal from './decimal.ts';
 import {
   AssetDistanceAndUnitValues,
   ResolvedSpecification,
@@ -61,10 +61,15 @@ export function computePositionRiskAndRounding(params: {
   const volumeMax = new Decimal(spec.volumeMax);
   const volumeStep = new Decimal(spec.volumeStep);
   const tickSize = new Decimal(spec.tickSize);
+  const alignedVolumeMax = volumeMax
+    .div(volumeStep)
+    .toDecimalPlaces(18, Decimal.ROUND_HALF_UP)
+    .floor()
+    .mul(volumeStep);
 
   const plannedMonetaryRisk =
     riskMode === 'percentage'
-      ? accountBalance.mul(new Decimal(riskPercent.trim()).div(100))
+      ? accountBalance.mul(new Decimal(riskPercent.trim())).div(100)
       : new Decimal(fixedRiskAmount.trim());
 
   const plannedRiskPercent = plannedMonetaryRisk.div(accountBalance).mul(100);
@@ -89,13 +94,13 @@ export function computePositionRiskAndRounding(params: {
   }
 
   let cappedAtMaxVolume = false;
-  if (recommendedLots.gt(volumeMax)) {
-    recommendedLots = volumeMax;
+  if (recommendedLots.gt(alignedVolumeMax)) {
+    recommendedLots = alignedVolumeMax;
     cappedAtMaxVolume = true;
     extraIssues.push({
       code: 'VOLUME_CAPPED_AT_MAX',
       severity: 'warning',
-      message: `Calculated position size (${rawUnroundedLots.toFixed(4)}) exceeds maximum permitted volume (${volumeMax.toString()}) and was capped at ${volumeMax.toString()}.`,
+      message: `Calculated position size (${rawUnroundedLots.toFixed(4)}) exceeds maximum permitted volume (${alignedVolumeMax.toString()}) and was capped at ${alignedVolumeMax.toString()}.`,
     });
   }
 
@@ -111,9 +116,12 @@ export function computePositionRiskAndRounding(params: {
   }
 
   const estimatedLossAtStopLoss = recommendedLots.mul(slLossPerLot);
+  const exactTotalTransactionCost = recommendedLots.mul(
+    perLotCosts.totalCostPerLotForRisk
+  );
   const costBreakdown = finalizeCostBreakdown(perLotCosts, recommendedLots);
   const estimatedNetRiskAfterCosts = estimatedLossAtStopLoss.plus(
-    new Decimal(costBreakdown.totalTransactionCostAccount)
+    exactTotalTransactionCost
   );
 
   // Actual monetary risk reflects net risk (SL + included trading costs)
@@ -131,35 +139,32 @@ export function computePositionRiskAndRounding(params: {
     const tickValueProfit = new Decimal(spec.tickValueProfitCurrency);
     const tickValueAccount = tickValueProfit.mul(profitToAccountRate);
     const tpTicks = tpPriceDist.div(tickSize);
-    const grossProfit = recommendedLots.mul(tpTicks).mul(tickValueAccount);
-    const netProfit = grossProfit.minus(
-      new Decimal(costBreakdown.totalTransactionCostAccount)
-    );
+    const grossProfit = spec.tickValueDerived
+      ? recommendedLots
+          .mul(tpPriceDist)
+          .mul(new Decimal(spec.contractSize))
+          .mul(profitToAccountRate)
+      : recommendedLots.mul(tpTicks).mul(tickValueAccount);
+    const netProfit = grossProfit.minus(exactTotalTransactionCost);
 
     if (distances.primaryDistanceUnit === 'pip' && spec.pipSize) {
       const tpPips = tpPriceDist.div(new Decimal(spec.pipSize));
-      takeProfitDistanceFormatted = `${tpPips.toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed(1)} pips`;
+      takeProfitDistanceFormatted = `${tpPips.toFixed(1)} pips`;
     } else if (distances.primaryDistanceUnit === 'point') {
       const tpPoints = tpPriceDist.div(new Decimal(spec.pointSize ?? '1'));
-      takeProfitDistanceFormatted = `${tpPoints.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2)} pts (${tpTicks.toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed(1)} ticks)`;
+      takeProfitDistanceFormatted = `${tpPoints.toFixed(2)} pts (${tpTicks.toFixed(1)} ticks)`;
     } else {
-      takeProfitDistanceFormatted = `${tpTicks.toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed(1)} ticks`;
+      takeProfitDistanceFormatted = `${tpTicks.toFixed(1)} ticks`;
     }
 
     estimatedProfitAtTakeProfit = grossProfit;
     estimatedNetProfitAtTakeProfit = netProfit;
 
     if (estimatedLossAtStopLoss.gt(0)) {
-      riskRewardRatio = grossProfit
-        .div(estimatedLossAtStopLoss)
-        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-        .toFixed(2);
+      riskRewardRatio = grossProfit.div(estimatedLossAtStopLoss).toFixed(2);
     }
     if (estimatedNetRiskAfterCosts.gt(0)) {
-      netRiskRewardRatio = netProfit
-        .div(estimatedNetRiskAfterCosts)
-        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-        .toFixed(2);
+      netRiskRewardRatio = netProfit.div(estimatedNetRiskAfterCosts).toFixed(2);
     }
   }
 

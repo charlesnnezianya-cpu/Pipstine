@@ -50,27 +50,39 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
   // 1. REGISTRY INTEGRITY & HONEST PROVENANCE
   // -------------------------------------------------------------------------
   describe('Registry Completeness & Honest Verification Status', () => {
-    it('populates authoritative contract, tick, point, pip, volume, and profitCurrency fields and never marks unverified specs as verified', () => {
+    it('populates authoritative contract, tick, point, pip, volume, and profitCurrency fields and never marks unverified specs as verified', async () => {
+      const DecimalModule = (await import('decimal.js')).default;
       expect(INSTRUMENT_REGISTRY.length).toBe(32);
 
+      let profileCount = 0;
       for (const inst of INSTRUMENT_REGISTRY) {
         expect(inst.profitCurrency).toBeTruthy();
 
         for (const prof of inst.profiles) {
+          profileCount += 1;
           expect(prof.providerName.trim().length).toBeGreaterThan(0);
           expect(prof.instrumentSymbol.trim().length).toBeGreaterThan(0);
-          expect(Number(prof.contractSize)).toBeGreaterThan(0);
+
+          const contractSize = new DecimalModule(prof.contractSize);
+          const tickSize = new DecimalModule(prof.tickSize);
+          const tickValue = new DecimalModule(prof.tickValue);
+          const volMin = new DecimalModule(prof.volumeMin);
+          const volMax = new DecimalModule(prof.volumeMax);
+          const volStep = new DecimalModule(prof.volumeStep);
+
+          expect(contractSize.gt(0)).toBe(true);
           expect(prof.contractUnit.trim().length).toBeGreaterThan(0);
-          expect(Number(prof.tickSize)).toBeGreaterThan(0);
-          expect(Number(prof.tickValue)).toBeGreaterThan(0);
-          expect(Number(prof.volumeMin)).toBeGreaterThan(0);
-          expect(Number(prof.volumeMax)).toBeGreaterThanOrEqual(
-            Number(prof.volumeMin)
-          );
-          expect(Number(prof.volumeStep)).toBeGreaterThan(0);
+          expect(tickSize.gt(0)).toBe(true);
+          expect(tickValue.gt(0)).toBe(true);
+          expect(contractSize.mul(tickSize).eq(tickValue)).toBe(true);
+          expect(volMin.gt(0)).toBe(true);
+          expect(volMax.gte(volMin)).toBe(true);
+          expect(volStep.gt(0)).toBe(true);
           expect(prof.profitCurrency.trim().length).toBeGreaterThanOrEqual(3);
           expect(Number.isInteger(prof.pricePrecision)).toBe(true);
           expect(prof.pricePrecision).toBeGreaterThanOrEqual(0);
+          expect(prof.authoritativeSource.trim().length).toBeGreaterThan(0);
+          expect(prof.sourceReference.trim().length).toBeGreaterThan(0);
           if (prof.sourceUrl !== null) {
             expect(prof.sourceUrl.startsWith('https://')).toBe(true);
           }
@@ -81,15 +93,18 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
 
           if (inst.category === 'forex') {
             expect(prof.pipSize).not.toBeNull();
-            expect(Number(prof.pipSize)).toBeGreaterThan(0);
+            expect(new DecimalModule(prof.pipSize!).gt(0)).toBe(true);
+            expect(prof.pointSize).toBeNull();
           } else {
             // Metals, indices, energy, commodities never use Forex pip definitions
             expect(prof.pipSize).toBeNull();
             expect(prof.pointSize).not.toBeNull();
-            expect(Number(prof.pointValue)).toBeGreaterThan(0);
+            expect(new DecimalModule(prof.pointValue!).gt(0)).toBe(true);
           }
         }
       }
+
+      expect(profileCount).toBe(93);
     });
   });
 
@@ -1785,5 +1800,780 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
       expect(issue?.message).toContain('exceeding your risk budget');
     });
   });
+
+  // -------------------------------------------------------------------------
+  // 12. INDEPENDENT RATIONAL REFERENCE & PRECISION OPTIMIZATION VERIFICATION
+  // -------------------------------------------------------------------------
+  describe('Independent BigInt Rational Reference & Precision Optimization', () => {
+    interface Rational {
+      n: bigint;
+      d: bigint;
+    }
+
+    function gcdBigInt(a: bigint, b: bigint): bigint {
+      let x = a < 0n ? -a : a;
+      let y = b < 0n ? -b : b;
+      while (y !== 0n) {
+        const t = x % y;
+        x = y;
+        y = t;
+      }
+      return x === 0n ? 1n : x;
+    }
+
+    function rat(n: bigint, d = 1n): Rational {
+      if (d < 0n) {
+        n = -n;
+        d = -d;
+      }
+      const g = gcdBigInt(n, d);
+      return { n: n / g, d: d / g };
+    }
+
+    function parseRat(str: string): Rational {
+      const s = str.trim();
+      const dotIdx = s.indexOf('.');
+      if (dotIdx === -1) return rat(BigInt(s), 1n);
+      const fracLen = s.length - dotIdx - 1;
+      const digits = s.slice(0, dotIdx) + s.slice(dotIdx + 1);
+      return rat(BigInt(digits), 10n ** BigInt(fracLen));
+    }
+
+    const rAdd = (a: Rational, b: Rational): Rational =>
+      rat(a.n * b.d + b.n * a.d, a.d * b.d);
+    const rSub = (a: Rational, b: Rational): Rational =>
+      rat(a.n * b.d - b.n * a.d, a.d * b.d);
+    const rMul = (a: Rational, b: Rational): Rational =>
+      rat(a.n * b.n, a.d * b.d);
+    const rDiv = (a: Rational, b: Rational): Rational =>
+      rat(a.n * b.d, a.d * b.n);
+    const rAbs = (a: Rational): Rational =>
+      a.n < 0n ? { n: -a.n, d: a.d } : a;
+    const rFloor = (a: Rational): bigint => a.n / a.d;
+    const rRoundHalfUp2 = (a: Rational): string => {
+      const scaled = a.n * 100n;
+      const q = scaled / a.d;
+      const rem = scaled % a.d;
+      const rounded = rem * 2n >= a.d ? q + 1n : q;
+      const whole = rounded / 100n;
+      const cents = (rounded % 100n).toString().padStart(2, '0');
+      return `${whole.toString()}.${cents}`;
+    };
+
+    function independentBigIntSizing(params: {
+      balance: string;
+      riskMode: 'percentage' | 'fixed';
+      riskVal: string;
+      entry: string;
+      sl: string;
+      contractSize: string;
+      tickSize: string;
+      tickValueOverride?: string | null;
+      volumeStep: string;
+      volumeMin: string;
+      volumeMax: string;
+      profitToAccount: Rational;
+      spreadTicks?: string;
+      spreadMode?: 'additive_cost' | 'included_in_entry_sl';
+      slippageTicks?: string;
+      commissionPerLot?: string;
+      commissionToAccount?: Rational;
+    }) {
+      const plannedRisk =
+        params.riskMode === 'percentage'
+          ? rDiv(rMul(parseRat(params.balance), parseRat(params.riskVal)), rat(100n))
+          : parseRat(params.riskVal);
+      const priceDist = rAbs(rSub(parseRat(params.entry), parseRat(params.sl)));
+      const tickSizeR = parseRat(params.tickSize);
+      const contractSizeR = parseRat(params.contractSize);
+      const tickValueProfit = params.tickValueOverride
+        ? parseRat(params.tickValueOverride)
+        : rMul(contractSizeR, tickSizeR);
+      const slLossPerLot = params.tickValueOverride
+        ? rMul(rMul(rDiv(priceDist, tickSizeR), tickValueProfit), params.profitToAccount)
+        : rMul(rMul(priceDist, contractSizeR), params.profitToAccount);
+
+      const spreadTicksR =
+        params.spreadMode === 'additive_cost' && params.spreadTicks
+          ? parseRat(params.spreadTicks)
+          : rat(0n);
+      const slippageTicksR = params.slippageTicks ? parseRat(params.slippageTicks) : rat(0n);
+      const commR = params.commissionPerLot
+        ? rMul(parseRat(params.commissionPerLot), params.commissionToAccount ?? rat(1n))
+        : rat(0n);
+      const costPerLot = rAdd(
+        rMul(rAdd(spreadTicksR, slippageTicksR), rMul(tickValueProfit, params.profitToAccount)),
+        commR
+      );
+
+      const totalRiskPerLot = rAdd(slLossPerLot, costPerLot);
+      const stepR = parseRat(params.volumeStep);
+      const minR = parseRat(params.volumeMin);
+      const maxAlignedSteps = rFloor(rDiv(parseRat(params.volumeMax), stepR));
+      const maxR = rMul(rat(maxAlignedSteps), stepR);
+
+      const steps = rFloor(rDiv(plannedRisk, rMul(totalRiskPerLot, stepR)));
+      let lotsR = rMul(rat(steps), stepR);
+      if (lotsR.n * maxR.d > maxR.n * lotsR.d) {
+        lotsR = maxR;
+      }
+      if (lotsR.n * minR.d < minR.n * lotsR.d) {
+        return { belowMin: true, actualRiskFormatted: '0.00', lotsR: rat(0n) };
+      }
+
+      const actualRisk = rMul(lotsR, totalRiskPerLot);
+      // Assert exact rational risk never exceeds plannedRisk
+      expect(actualRisk.n * plannedRisk.d <= plannedRisk.n * actualRisk.d).toBe(true);
+
+      return {
+        belowMin: false,
+        lotsR,
+        actualRisk,
+        actualRiskFormatted: rRoundHalfUp2(actualRisk),
+      };
+    }
+
+    it('matches exact BigInt rational arithmetic across premature cost-rounding boundaries without ever breaching planned risk', () => {
+      // Risk budget = 10.00 USD. SL = 0.00100 (10 pips = $100/lot on EUR/USD).
+      // Commission = 0.45 USD/lot -> totalRiskPerLot = 100.45 -> raw = 0.09955 -> floors to 0.09 lots (SL=9.00, comm=0.0405).
+      // Construct exact boundary: SL = 10 ticks * $1 = $10/lot? Let's craft slLossPerLot = 99.55 and costPerLot = 0.45 -> total = 100.00 -> 0.10 lots!
+      // At 0.10 lots: SL = 9.955, exact cost = 0.045 (rounded to 2dp alone = 0.05 -> naive 9.955 + 0.05 = 10.005 -> 10.01!).
+      // With unrounded exact cost summing: 9.955 + 0.045 = 10.00 exact!
+      const res = calculatePositionSizing(
+        makeInput({
+          accountBalance: '1000',
+          riskMode: 'fixed',
+          fixedRiskAmount: '10',
+          entryPrice: '1.10955',
+          stopLossPrice: '1.1085545', // delta = 0.0009955 -> 9.955 pips -> $99.55/lot
+          tradingCosts: {
+            spreadTicks: '0',
+            spreadMode: 'additive_cost',
+            commissionPerLot: '0.45',
+            commissionCurrency: 'USD',
+            slippageTicks: '0',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(res.valid).toBe(true);
+      expect(res.output?.recommendedLots).toBe('0.10');
+      expect(res.output?.plannedMonetaryRisk).toBe('10.00');
+      // Critical invariant: must be 10.00, NOT 10.01 from rounding commission prematurely to 0.05
+      expect(res.output?.actualMonetaryRisk).toBe('10.00');
+      expect(res.output?.estimatedLossAtStopLoss).toBe('9.96');
+      expect(res.output?.costs.totalTransactionCostAccount).toBe('0.05');
+    });
+
+    it('rejects IEEE-754 boundary exploits like riskPercent=100.00000000000000001 and invalid specification overrides', () => {
+      const exploitRisk = calculatePositionSizing(
+        makeInput({ riskPercent: '100.00000000000000001' }),
+        undefined,
+        NOW_ISO
+      );
+      expect(exploitRisk.canCalculate).toBe(false);
+      expect(exploitRisk.issues.some((i) => i.code === 'RISK_PERCENT_EXCEEDS_100')).toBe(true);
+
+      const badPipSize = calculatePositionSizing(
+        makeInput({
+          specificationOverrides: {
+            selectedProfileId: 'EUR/USD:otc_standard',
+            pipSize: '0',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(badPipSize.canCalculate).toBe(false);
+      expect(badPipSize.issues.some((i) => i.code === 'INVALID_PIP_SIZE')).toBe(true);
+
+      const badProfitCurr = calculatePositionSizing(
+        makeInput({
+          specificationOverrides: {
+            selectedProfileId: 'EUR/USD:otc_standard',
+            profitCurrency: 'U$',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(badProfitCurr.canCalculate).toBe(false);
+      expect(badProfitCurr.issues.some((i) => i.code === 'INVALID_PROFIT_CURRENCY')).toBe(true);
+
+      const invertedBounds = calculatePositionSizing(
+        makeInput({
+          specificationOverrides: {
+            selectedProfileId: 'EUR/USD:otc_standard',
+            volumeMin: '500',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(invertedBounds.canCalculate).toBe(false);
+      expect(invertedBounds.issues.some((i) => i.code === 'INVALID_VOLUME_BOUNDS')).toBe(true);
+
+      const tickOverPip = calculatePositionSizing(
+        makeInput({
+          specificationOverrides: {
+            selectedProfileId: 'EUR/USD:otc_standard',
+            tickSize: '0.0005',
+            pipSize: '0.0001',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(tickOverPip.valid).toBe(true);
+      expect(tickOverPip.issues.some((i) => i.code === 'TICK_EXCEEDS_PIP_SIZE')).toBe(true);
+    });
+
+    it('handles trailing zeros in volumeStep, extreme tiny inverted rates (1e-7), non-decimal tickSize, and volumeMax floor alignment', () => {
+      // 1. Trailing zeros in volumeStep ('1.00') -> integer lot formatting ('4')
+      const trailingStep = calculatePositionSizing(
+        makeInput({
+          accountBalance: '10000',
+          riskMode: 'fixed',
+          fixedRiskAmount: '800',
+          specificationOverrides: {
+            selectedProfileId: 'EUR/USD:otc_standard',
+            volumeStep: '1.00',
+            volumeMin: '1.00',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(trailingStep.valid).toBe(true);
+      expect(trailingStep.output?.recommendedLots).toBe('4');
+
+      // 2. Extreme inverse rate (1 / 10000000 = 0.0000001, would break default Decimal < 1e-6 scientific notation)
+      const extremeInverse = calculatePositionSizing(
+        makeInput({
+          accountBalance: '100000000',
+          accountCurrency: 'NGN',
+          riskMode: 'fixed',
+          fixedRiskAmount: '1000000',
+          quoteToAccountRate: {
+            fromCurrency: 'NGN',
+            toCurrency: 'USD',
+            rate: '0.0000001', // inverted -> 10,000,000 NGN per USD; or vice versa: wait NGN->USD=10000000 gives USD->NGN=1e-7!
+            provider: 'Manual stress test',
+            sourceMode: 'manual',
+            timestamp: NOW_ISO,
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      // 1 USD = 1 / 0.0000001 = 10,000,000 NGN -> $200/lot = 2,000,000,000 NGN/lot -> min 0.01 risks 20,000,000 NGN > 1,000,000 NGN
+      expect(extremeInverse.canCalculate).toBe(true);
+      expect(extremeInverse.valid).toBe(false);
+      expect(extremeInverse.issues.some((i) => i.code === 'BELOW_MINIMUM_VOLUME')).toBe(true);
+
+      // Test tiny inverted rate directly succeeding (inverse rate = 1 / 10000000 = 0.0000001 USD->NGN)
+      const tinyDirectSuccess = calculatePositionSizing(
+        makeInput({
+          accountBalance: '1000',
+          accountCurrency: 'USD',
+          category: 'forex',
+          instrumentId: 'EUR/GBP',
+          riskMode: 'fixed',
+          fixedRiskAmount: '10',
+          entryPrice: '0.85000',
+          stopLossPrice: '0.84000', // 100 pips = 1000 GBP/lot -> with tiny rate GBP->USD = 1e-7 -> 0.0001 USD/lot -> huge lots capped at 200
+          quoteToAccountRate: {
+            fromCurrency: 'USD',
+            toCurrency: 'GBP',
+            rate: '10000000', // inverted -> 0.0000001
+            provider: 'Manual stress test',
+            sourceMode: 'manual',
+            timestamp: NOW_ISO,
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(tinyDirectSuccess.valid).toBe(true);
+      expect(tinyDirectSuccess.output?.conversionRateUsed.rate).toBe('0.0000001');
+      expect(tinyDirectSuccess.output?.recommendedLots).toBe('200.00');
+
+      // 3. Repeating decimal tickSize ('0.0003') with derived tick value avoids (dist/0.0003)*(100000*0.0003) loss
+      const repeatingTick = calculatePositionSizing(
+        makeInput({
+          accountBalance: '10000',
+          riskMode: 'fixed',
+          fixedRiskAmount: '300',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08200', // 0.00300 -> exactly 300 USD/lot regardless of 0.0003 tick
+          specificationOverrides: {
+            selectedProfileId: 'EUR/USD:otc_standard',
+            tickSize: '0.0003',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(repeatingTick.valid).toBe(true);
+      expect(repeatingTick.output?.recommendedLots).toBe('1.00');
+      expect(repeatingTick.output?.actualMonetaryRisk).toBe('300.00');
+
+      // 4. volumeMax aligned down to volumeStep (volumeStep='0.3', volumeMax='10' -> max tradable multiple = '9.9')
+      const customAlignedList: InstrumentDefinition[] = [
+        ...INSTRUMENT_REGISTRY,
+        {
+          id: 'TEST/ALIGN',
+          symbol: 'TEST/ALIGN',
+          displayName: 'Volume Alignment Test',
+          category: 'indices',
+          baseCurrency: 'TEST',
+          quoteCurrency: 'USD',
+          profitCurrency: 'USD',
+          priceDecimals: 2,
+          distanceUnit: 'point',
+          requiresSpecificationConfirmation: false,
+          profiles: [
+            {
+              profileId: 'TEST/ALIGN:std',
+              label: 'Test',
+              providerName: 'Test Provider',
+              instrumentSymbol: 'TEST',
+              contractSize: '1',
+              contractUnit: 'contracts',
+              tickSize: '0.1',
+              tickValue: '0.1',
+              tickValueOverride: null,
+              pipSize: null,
+              pointSize: '1',
+              pointValue: '1',
+              profitCurrency: 'USD',
+              pricePrecision: 2,
+              volumeMin: '0.3',
+              volumeMax: '10',
+              volumeStep: '0.3',
+              volumePrecision: 1,
+              marginMethod: 'test',
+              authoritativeSource: 'Test',
+              sourceReference: 'Test',
+              sourceUrl: null,
+              lastVerificationDate: '2026-12-06',
+              version: '1.0.0',
+              verificationStatus: 'provider_published_unverified',
+              previousVersions: [],
+            },
+          ],
+          notes: 'Test alignment',
+        },
+      ];
+      const maxAlignedRes = calculatePositionSizing(
+        makeInput({
+          accountBalance: '100000',
+          category: 'indices',
+          instrumentId: 'TEST/ALIGN',
+          entryPrice: '100.00',
+          stopLossPrice: '90.00', // $10/contract risk -> raw = 20 contracts -> capped at 9.9 (not 10!)
+          riskMode: 'fixed',
+          fixedRiskAmount: '200',
+        }),
+        customAlignedList,
+        NOW_ISO
+      );
+      expect(maxAlignedRes.valid).toBe(true);
+      expect(maxAlignedRes.output?.recommendedLots).toBe('9.9');
+      expect(maxAlignedRes.output?.cappedAtMaxVolume).toBe(true);
+      expect(maxAlignedRes.output?.actualMonetaryRisk).toBe('99.00');
+    });
+
+    it('rejects self-loop legs in crossConversionLegs and cancels exact inverse legs cleanly', () => {
+      const res = calculatePositionSizing(
+        makeInput({
+          accountCurrency: 'AUD',
+          instrumentId: 'EUR/GBP',
+          entryPrice: '0.85000',
+          stopLossPrice: '0.84000', // 100 pips = 1,000 GBP/lot
+          riskMode: 'fixed',
+          fixedRiskAmount: '1920',
+          crossConversionLegs: [
+            // Self-loop should be ignored cleanly
+            {
+              fromCurrency: 'GBP',
+              toCurrency: 'GBP',
+              rate: '999',
+              provider: 'Invalid self-loop',
+              sourceMode: 'manual',
+              timestamp: NOW_ISO,
+            },
+            // GBP -> USD = 1.25
+            {
+              fromCurrency: 'GBP',
+              toCurrency: 'USD',
+              rate: '1.25',
+              provider: 'Delayed ECB Reference Rate',
+              sourceMode: 'delayed_api',
+              timestamp: NOW_ISO,
+            },
+            // AUD -> USD = 0.6510416666666666? Let's test exact cancellation: USD -> EUR = 1.3 vs AUD -> GBP?
+            // Use AUD -> USD = 0.625 -> inverse USD -> AUD = 1.6 -> GBP->AUD = 1.25 * 1.6 = 2.0 -> 2,000 AUD/lot?
+            // Use USD -> AUD = 1.536 directly, or AUD -> USD = 0.6510416666666666 vs clean AUD -> USD = 0.625 (1.25 / 0.625 = 2.0 exact!)
+            {
+              fromCurrency: 'AUD',
+              toCurrency: 'USD',
+              rate: '0.625',
+              provider: 'Delayed ECB Reference Rate',
+              sourceMode: 'delayed_api',
+              timestamp: NOW_ISO,
+            },
+          ],
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(res.valid).toBe(true);
+      expect(res.output?.conversionRateUsed.rate).toBe('2');
+      // 1,000 GBP * 2 = 2,000 AUD/lot. Budget 1920 / 2000 = 0.96 lots -> exact 1920.00 AUD
+      expect(res.output?.recommendedLots).toBe('0.96');
+      expect(res.output?.actualMonetaryRisk).toBe('1920.00');
+    });
+
+    it('matches independent BigInt exact-rational solver across unusual prices, JPY crosses, fractional steps, and large balances', () => {
+      const boundaryScenarios = [
+        // Exact min lot (0.01) boundary
+        {
+          label: 'Exact volumeMin 0.01',
+          input: makeInput({
+            accountBalance: '1000',
+            riskMode: 'fixed',
+            fixedRiskAmount: '2',
+            entryPrice: '1.08500',
+            stopLossPrice: '1.08300', // 20 pips = $200/lot -> exactly 0.01 lots
+          }),
+          rate: rat(1n),
+        },
+        // 1 micro-dollar below volumeMin -> must reject with BELOW_MINIMUM_VOLUME
+        {
+          label: 'Just below volumeMin',
+          input: makeInput({
+            accountBalance: '1000',
+            riskMode: 'fixed',
+            fixedRiskAmount: '1.9999',
+            entryPrice: '1.08500',
+            stopLossPrice: '1.08300',
+          }),
+          rate: rat(1n),
+        },
+        // Unusual micro price & large balance ($100M) with fractional step 0.05
+        {
+          label: 'Large balance fractional step',
+          input: makeInput({
+            accountBalance: '100000000',
+            riskMode: 'fixed',
+            fixedRiskAmount: '50000',
+            entryPrice: '99999.99',
+            stopLossPrice: '99500.00',
+            category: 'indices',
+            instrumentId: 'US30',
+            specificationOverrides: {
+              selectedProfileId: 'US30:cfd_1',
+              volumeStep: '0.05',
+              volumeMin: '0.05',
+            },
+          }),
+          rate: rat(1n),
+        },
+        // EUR/JPY on GBP account (2-leg cross)
+        {
+          label: 'EUR/JPY Short on GBP account',
+          input: makeInput({
+            accountBalance: '25000',
+            accountCurrency: 'GBP',
+            instrumentId: 'EUR/JPY',
+            direction: 'sell',
+            entryPrice: '161.234',
+            stopLossPrice: '162.109', // 87.5 pips = 87,500 JPY/lot
+            riskPercent: '1.25', // 312.50 GBP
+            crossConversionLegs: [
+              {
+                fromCurrency: 'JPY',
+                toCurrency: 'USD',
+                rate: '0.0064',
+                provider: 'Delayed ECB Reference Rate',
+                sourceMode: 'delayed_api',
+                timestamp: NOW_ISO,
+              },
+              {
+                fromCurrency: 'USD',
+                toCurrency: 'GBP',
+                rate: '0.78',
+                provider: 'Delayed ECB Reference Rate',
+                sourceMode: 'delayed_api',
+                timestamp: NOW_ISO,
+              },
+            ],
+          }),
+          rate: rMul(parseRat('0.0064'), parseRat('0.78')),
+        },
+      ];
+
+      for (const sc of boundaryScenarios) {
+        const res = calculatePositionSizing(sc.input, undefined, NOW_ISO);
+        const inst = INSTRUMENT_REGISTRY.find((i) => i.id === sc.input.instrumentId)!;
+        const profId = sc.input.specificationOverrides?.selectedProfileId;
+        const prof = profId
+          ? inst.profiles.find((p) => p.profileId === profId)!
+          : inst.profiles[0];
+
+        const ref = independentBigIntSizing({
+          balance: sc.input.accountBalance,
+          riskMode: sc.input.riskMode,
+          riskVal:
+            sc.input.riskMode === 'percentage'
+              ? sc.input.riskPercent
+              : sc.input.fixedRiskAmount,
+          entry: sc.input.entryPrice,
+          sl: sc.input.stopLossPrice,
+          contractSize: prof.contractSize,
+          tickSize: prof.tickSize,
+          tickValueOverride: prof.tickValueOverride ?? null,
+          volumeStep: sc.input.specificationOverrides?.volumeStep ?? prof.volumeStep,
+          volumeMin: sc.input.specificationOverrides?.volumeMin ?? prof.volumeMin,
+          volumeMax: prof.volumeMax,
+          profitToAccount: sc.rate,
+        });
+
+        if (ref.belowMin) {
+          expect(res.valid).toBe(false);
+          expect(res.issues.some((i) => i.code === 'BELOW_MINIMUM_VOLUME')).toBe(true);
+        } else {
+          expect(res.valid).toBe(true);
+          expect(res.output?.actualMonetaryRisk).toBe(ref.actualRiskFormatted);
+        }
+      }
+    });
+
+    it('property: matches independent BigInt rational reference, preserves exact step divisibility, and never breaches planned risk across 200 multi-asset randomized scenarios', () => {
+      const testProfiles = [
+        { category: 'forex' as const, id: 'EUR/USD', profileId: 'EUR/USD:otc_standard', basePrice: 1.08, tickScale: 0.00001, needRate: false },
+        { category: 'forex' as const, id: 'USD/JPY', profileId: 'USD/JPY:otc_standard', basePrice: 150, tickScale: 0.001, needRate: true },
+        { category: 'forex' as const, id: 'EUR/GBP', profileId: 'EUR/GBP:otc_mini', basePrice: 0.85, tickScale: 0.00001, needRate: true },
+        { category: 'metals' as const, id: 'XAU/USD', profileId: 'XAU/USD:cfd_100oz', basePrice: 2650, tickScale: 0.01, needRate: false },
+        { category: 'indices' as const, id: 'US500', profileId: 'US500:cme_es', basePrice: 6000, tickScale: 0.25, needRate: false },
+        { category: 'energy' as const, id: 'WTI', profileId: 'WTI:cfd_1000bbl', basePrice: 70, tickScale: 0.01, needRate: false },
+      ];
+
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 0, max: testProfiles.length - 1 }),
+          fc.constantFrom<'buy' | 'sell'>('buy', 'sell'),
+          fc.integer({ min: 5000, max: 250000 }), // balance
+          fc.integer({ min: 25, max: 300 }), // riskPercent * 100 (0.25% - 3.00%)
+          fc.integer({ min: 15, max: 500 }), // slTicks
+          fc.integer({ min: 0, max: 15 }), // spreadTicks
+          fc.integer({ min: 0, max: 20 }), // commissionPerLot
+          fc.integer({ min: 50, max: 150 }), // rate * 100 (0.50 - 1.50) when rate needed
+          fc.boolean(), // invert supplied rate
+          (
+            profIdx,
+            direction,
+            balance,
+            riskPctCents,
+            slTicks,
+            spreadTicks,
+            commission,
+            rateCents,
+            invertRate
+          ) => {
+            const cfg = testProfiles[profIdx];
+            const inst = INSTRUMENT_REGISTRY.find((i) => i.id === cfg.id)!;
+            const prof = inst.profiles.find((p) => p.profileId === cfg.profileId)!;
+            const tickNum = Number(prof.tickSize);
+            const decimals = prof.pricePrecision;
+
+            const entryNum = cfg.basePrice;
+            const slNum =
+              direction === 'buy'
+                ? entryNum - slTicks * tickNum
+                : entryNum + slTicks * tickNum;
+            const entryStr = entryNum.toFixed(decimals);
+            const slStr = slNum.toFixed(decimals);
+            const riskPctStr = (riskPctCents / 100).toFixed(2);
+
+            const profitCurr = prof.profitCurrency.toUpperCase();
+            const suppliedRateDecimal = (rateCents / 100).toFixed(2);
+            const profitToAccountRat = !cfg.needRate
+              ? rat(1n)
+              : invertRate
+                ? rDiv(rat(1n), parseRat(suppliedRateDecimal))
+                : parseRat(suppliedRateDecimal);
+
+            const input = makeInput({
+              accountBalance: String(balance),
+              accountCurrency: 'USD',
+              category: cfg.category,
+              instrumentId: cfg.id,
+              direction,
+              entryPrice: entryStr,
+              stopLossPrice: slStr,
+              riskMode: 'percentage',
+              riskPercent: riskPctStr,
+              quoteToAccountRate: cfg.needRate
+                ? invertRate
+                  ? {
+                      fromCurrency: 'USD',
+                      toCurrency: profitCurr,
+                      rate: suppliedRateDecimal,
+                      provider: 'Delayed ECB Reference Rate',
+                      sourceMode: 'delayed_api',
+                      timestamp: NOW_ISO,
+                    }
+                  : {
+                      fromCurrency: profitCurr,
+                      toCurrency: 'USD',
+                      rate: suppliedRateDecimal,
+                      provider: 'Delayed ECB Reference Rate',
+                      sourceMode: 'delayed_api',
+                      timestamp: NOW_ISO,
+                    }
+                : null,
+              specificationOverrides: {
+                selectedProfileId: prof.profileId,
+              },
+              tradingCosts: {
+                spreadTicks: String(spreadTicks),
+                spreadMode: 'additive_cost',
+                commissionPerLot: String(commission),
+                commissionCurrency: 'USD',
+                slippageTicks: '0',
+              },
+            });
+
+            const res1 = calculatePositionSizing(input, undefined, NOW_ISO);
+            const res2 = calculatePositionSizing(input, undefined, NOW_ISO);
+
+            // Strict determinism
+            expect(res1.output).toEqual(res2.output);
+
+            const ref = independentBigIntSizing({
+              balance: String(balance),
+              riskMode: 'percentage',
+              riskVal: riskPctStr,
+              entry: entryStr,
+              sl: slStr,
+              contractSize: prof.contractSize,
+              tickSize: prof.tickSize,
+              tickValueOverride: prof.tickValueOverride ?? null,
+              volumeStep: prof.volumeStep,
+              volumeMin: prof.volumeMin,
+              volumeMax: prof.volumeMax,
+              profitToAccount: profitToAccountRat,
+              spreadTicks: String(spreadTicks),
+              spreadMode: 'additive_cost',
+              commissionPerLot: String(commission),
+              commissionToAccount: rat(1n),
+            });
+
+            if (ref.belowMin) {
+              expect(res1.valid).toBe(false);
+              return true;
+            }
+
+            expect(res1.valid).toBe(true);
+            const out = res1.output!;
+            // Exact step divisibility check via BigInt rational remainder
+            const outLotsRat = parseRat(out.recommendedLots);
+            const stepRat = parseRat(prof.volumeStep);
+            const stepDiv = rDiv(outLotsRat, stepRat);
+            expect(stepDiv.d).toBe(1n);
+            expect(outLotsRat).toEqual(ref.lotsR);
+            expect(out.actualMonetaryRisk).toBe(ref.actualRiskFormatted);
+            return true;
+          }
+        ),
+        { numRuns: 200 }
+      );
+    });
+
+    it('normalizes padded/lowercase accountCurrency and padded instrumentId consistently across validation and sizing', () => {
+      const clean = calculatePositionSizing(
+        makeInput({
+          accountCurrency: 'USD',
+          instrumentId: 'EUR/USD',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08300',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      const padded = calculatePositionSizing(
+        makeInput({
+          accountCurrency: ' usd ',
+          instrumentId: ' EUR/USD ',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08300',
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(clean.valid).toBe(true);
+      expect(padded.valid).toBe(true);
+      expect(padded.output?.recommendedLots).toBe(clean.output?.recommendedLots);
+      expect(padded.output?.actualMonetaryRisk).toBe(clean.output?.actualMonetaryRisk);
+      expect(padded.output?.conversionRateUsed.toCurrency).toBe('USD');
+    });
+
+    it('calculates consistent tick and point distances across metals, indices, and manual commodities', () => {
+      // Gold (XAU/USD retail 100 oz): 7.50 points = 750 ticks, $1000/pt/lot -> $750/lot loss -> floor(100/750, 0.01) = 0.13 lots -> $97.50 actual risk
+      const gold = calculatePositionSizing(
+        makeInput({
+          category: 'metals',
+          instrumentId: 'XAU/USD',
+          entryPrice: '2650.00',
+          stopLossPrice: '2642.50',
+          takeProfitPrice: '2672.50',
+          specificationOverrides: { selectedProfileId: 'XAU/USD:cfd_100oz' },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(gold.valid).toBe(true);
+      expect(gold.output?.recommendedLots).toBe('0.13');
+      expect(gold.output?.actualMonetaryRisk).toBe('97.50');
+      expect(gold.output?.distances.pointDistance).toBe('7.50');
+      expect(gold.output?.takeProfitDistanceFormatted).toBe('2250.0 ticks');
+      expect(gold.output?.distances.tickDistance).toBe('750.0');
+
+      // Manual Arabica Coffee (ICE KC style): 37,500 lbs, tick 0.05 cents ($18.75/tick), 10pt stop = 200 ticks = $3,750/lot
+      const coffee = calculatePositionSizing(
+        makeInput({
+          accountBalance: '100000',
+          riskPercent: '5', // $5,000 budget
+          category: 'commodities',
+          instrumentId: 'COFFEE',
+          entryPrice: '280.00',
+          stopLossPrice: '270.00',
+          specificationOverrides: {
+            contractSize: '37500',
+            tickSize: '0.05',
+            tickValueOverride: '18.75',
+            pointSize: '1',
+            volumeStep: '1',
+            volumeMin: '1',
+            profitCurrency: 'USD',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(coffee.valid).toBe(true);
+      expect(coffee.output?.recommendedLots).toBe('1');
+      expect(coffee.output?.actualMonetaryRisk).toBe('3750.00');
+      expect(coffee.output?.distances.tickDistance).toBe('200.0');
+      expect(coffee.output?.distances.pointDistance).toBe('10.00');
+    });
+  });
 });
+
 

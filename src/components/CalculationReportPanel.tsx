@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, FileDown, FileText, Printer } from 'lucide-react';
 import {
   PositionCalculationInput,
@@ -9,6 +9,7 @@ import {
   buildCalculationReport,
   formatReportAsPlainText,
 } from '../report/reportBuilder.ts';
+import { writeTextToClipboard } from './CopyButton.tsx';
 
 interface CalculationReportPanelProps {
   input: PositionCalculationInput;
@@ -21,28 +22,30 @@ export function CalculationReportPanel({
 }: CalculationReportPanelProps) {
   const [copied, setCopied] = useState(false);
   const [showFullReport, setShowFullReport] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const report = buildCalculationReport(input, result);
   if (!report) return null;
 
   const handleCopySummary = async () => {
-    try {
-      await navigator.clipboard.writeText(formatReportAsPlainText(report));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Fallback copy via temporary textarea without alerts/popups
-      const area = document.createElement('textarea');
-      area.value = formatReportAsPlainText(report);
-      area.style.position = 'fixed';
-      area.style.opacity = '0';
-      document.body.appendChild(area);
-      area.select();
-      document.execCommand('copy');
-      document.body.removeChild(area);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+    const ok = await writeTextToClipboard(formatReportAsPlainText(report));
+    if (!ok) return;
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
     }
+    setCopied(true);
+    copyTimerRef.current = setTimeout(() => {
+      setCopied(false);
+      copyTimerRef.current = null;
+    }, 1800);
   };
 
   const handleDownloadPdf = () => {
@@ -71,10 +74,7 @@ export function CalculationReportPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
             <FileText className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
-            <span>Calculation Report</span>
-            <span className="font-mono text-[11px] text-slate-500">
-              {report.reportId}
-            </span>
+            <span>Calculation Summary</span>
           </div>
 
           <button
@@ -82,7 +82,7 @@ export function CalculationReportPanel({
             onClick={() => setShowFullReport((v) => !v)}
             className="text-xs text-blue-400 hover:text-blue-300 cursor-pointer"
           >
-            {showFullReport ? 'Hide report preview' : 'Preview full report'}
+            {showFullReport ? 'Hide summary' : 'Preview summary'}
           </button>
         </div>
 
@@ -90,7 +90,7 @@ export function CalculationReportPanel({
           <button
             type="button"
             onClick={handleCopySummary}
-            className="h-9 px-3 bg-[#161B22] hover:bg-[#1E2532] border border-[#262D3B] rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 sm:h-9 px-3 bg-[#161B22] hover:bg-[#1E2532] border border-[#262D3B] rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             {copied ? (
               <>
@@ -100,7 +100,7 @@ export function CalculationReportPanel({
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                <span>Copy Summary</span>
+                <span>Copy Calculation Summary</span>
               </>
             )}
           </button>
@@ -108,7 +108,7 @@ export function CalculationReportPanel({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            className="h-9 px-3 bg-[#161B22] hover:bg-[#1E2532] border border-[#262D3B] rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 sm:h-9 px-3 bg-[#161B22] hover:bg-[#1E2532] border border-[#262D3B] rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <FileDown className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
             <span>Download PDF</span>
@@ -117,7 +117,7 @@ export function CalculationReportPanel({
           <button
             type="button"
             onClick={handlePrint}
-            className="h-9 px-3 bg-[#161B22] hover:bg-[#1E2532] border border-[#262D3B] rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 sm:h-9 px-3 bg-[#161B22] hover:bg-[#1E2532] border border-[#262D3B] rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
             <span>Print Report</span>
@@ -125,10 +125,10 @@ export function CalculationReportPanel({
         </div>
 
         {showFullReport && (
-          <div className="p-4 bg-[#0B0E13] border border-[#222834] rounded-lg space-y-3 text-xs">
-            <div className="flex items-center justify-between border-b border-[#1D232E] pb-2">
+          <div className="p-3 sm:p-4 bg-[#0B0E13] border border-[#222834] rounded-lg space-y-3 text-xs overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#1D232E] pb-2">
               <span className="font-semibold text-white">
-                Pipstine Technical Report ({report.reportId})
+                Position Sizing Summary
               </span>
               <span className="font-mono text-[11px] text-slate-400">
                 {report.generatedAt.slice(0, 19).replace('T', ' ')} UTC
@@ -136,99 +136,72 @@ export function CalculationReportPanel({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Account Balance:</span>
-                <span className="font-mono text-slate-100 text-right">{s.accountBalance}</span>
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-slate-400 shrink-0">Account Balance:</span>
+                <span className="font-mono text-slate-100 text-right truncate">{s.accountBalance}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Instrument:</span>
-                <span className="font-mono text-slate-100 text-right">{s.instrument}</span>
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-slate-400 shrink-0">Instrument:</span>
+                <span className="font-mono text-slate-100 text-right truncate">{s.instrument}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Category / Side:</span>
-                <span className="font-mono text-slate-100 text-right">
-                  {s.assetCategory} · {s.direction}
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-slate-400 shrink-0">Direction:</span>
+                <span className="font-mono text-slate-100 text-right truncate">
+                  {s.direction}
                 </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Entry / Stop-Loss:</span>
-                <span className="font-mono text-slate-100 text-right">
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-slate-400 shrink-0">Entry / Stop-Loss:</span>
+                <span className="font-mono text-slate-100 text-right truncate">
                   {s.entryPrice} / {s.stopLossPrice}
                 </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Take-Profit:</span>
-                <span className="font-mono text-slate-100 text-right">{s.takeProfitPrice}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Risk % / Budget:</span>
-                <span className="font-mono text-slate-100 text-right">
+              {s.takeProfitPrice !== 'Not set' && (
+                <div className="flex justify-between gap-2 min-w-0">
+                  <span className="text-slate-400 shrink-0">Take-Profit:</span>
+                  <span className="font-mono text-slate-100 text-right truncate">{s.takeProfitPrice}</span>
+                </div>
+              )}
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-slate-400 shrink-0">Requested Risk:</span>
+                <span className="font-mono text-slate-100 text-right truncate">
                   {s.plannedRiskPercent} ({s.plannedMonetaryRisk})
                 </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Position Size:</span>
-                <span className="font-mono text-blue-300 text-right">
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-slate-400 shrink-0">Position Size:</span>
+                <span className="font-mono text-blue-300 text-right truncate">
                   {s.calculatedPositionSize}
                 </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Actual Risk (Rounded):</span>
-                <span className="font-mono text-slate-100 text-right">
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-slate-400 shrink-0">Actual Risk (Rounded):</span>
+                <span className="font-mono text-slate-100 text-right truncate">
                   {s.actualMonetaryRisk} ({s.actualRiskPercent})
                 </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">SL / TP Distance:</span>
-                <span className="font-mono text-slate-100 text-right">
-                  {s.stopLossDistance} / {s.takeProfitDistance}
-                </span>
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-slate-400 shrink-0">Risk-to-Reward:</span>
+                <span className="font-mono text-slate-100 text-right truncate">{s.riskRewardRatio}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Risk-to-Reward:</span>
-                <span className="font-mono text-slate-100 text-right">{s.riskRewardRatio}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Spec Status:</span>
-                <span className="text-slate-200 text-right">{t.specificationStatus}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Spec Version:</span>
-                <span className="font-mono text-slate-200 text-right">
-                  {t.specificationVersion}
-                </span>
-              </div>
+              {result.output &&
+                result.output.conversionRateUsed.fromCurrency !==
+                  result.output.conversionRateUsed.toCurrency && (
+                  <div className="flex justify-between gap-2 min-w-0">
+                    <span className="text-slate-400 shrink-0">Conversion Rate:</span>
+                    <span className="font-mono text-slate-100 text-right truncate">
+                      {t.currencyConversionRate}
+                    </span>
+                  </div>
+                )}
             </div>
 
-            <div className="space-y-1 pt-2 border-t border-[#1D232E] text-[11px] text-slate-400">
-              <div>
-                <span className="text-slate-300 font-medium">Contract Spec: </span>
-                <span className="font-mono">{t.contractSpecification}</span>
+            {t.warningsAndLimitations.length > 0 && (
+              <div className="pt-2 border-t border-[#1D232E] text-[11px] text-amber-300/90">
+                <span className="font-medium">Notes: </span>
+                {t.warningsAndLimitations.join(' | ')}
               </div>
-              <div>
-                <span className="text-slate-300 font-medium">Unit Values: </span>
-                <span className="font-mono">{t.unitValue}</span>
-              </div>
-              <div>
-                <span className="text-slate-300 font-medium">Conversion: </span>
-                <span className="font-mono">{t.currencyConversionRate}</span> ({t.conversionSource})
-              </div>
-              <div>
-                <span className="text-slate-300 font-medium">Costs: </span>
-                {t.estimatedCostsStatus}
-              </div>
-              <div>
-                <span className="text-slate-300 font-medium">Timestamps: </span>
-                <span className="font-mono">{t.dataTimestamps}</span>
-              </div>
-              {t.warningsAndLimitations.length > 0 && (
-                <div className="pt-1 text-amber-300/90">
-                  <span className="font-medium">Warnings: </span>
-                  {t.warningsAndLimitations.join(' | ')}
-                </div>
-              )}
-              <div className="text-slate-500 pt-1">{report.disclaimer}</div>
-            </div>
+            )}
           </div>
         )}
       </div>
