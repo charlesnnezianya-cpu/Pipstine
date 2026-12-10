@@ -1,11 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Search } from 'lucide-react';
-import { InstrumentDefinition } from '../domain/types.ts';
+import {
+  ArrowLeftRight,
+  ChartNoAxesCombined,
+  Check,
+  ChevronDown,
+  Coins,
+  Layers,
+  Search,
+} from 'lucide-react';
+import { AssetCategory, InstrumentDefinition } from '../domain/types.ts';
 
 interface PairSelectorProps {
   instruments: InstrumentDefinition[];
   value: string;
   onChange: (instrumentId: string) => void;
+}
+
+function getInstrumentIcon(category: AssetCategory) {
+  switch (category) {
+    case 'forex':
+      return <ArrowLeftRight className="h-3.5 w-3.5 text-[#2475F5] shrink-0" aria-hidden="true" />;
+    case 'metals':
+      return <Coins className="h-3.5 w-3.5 text-[#9BAAC2] shrink-0" aria-hidden="true" />;
+    case 'indices':
+      return <ChartNoAxesCombined className="h-3.5 w-3.5 text-[#9BAAC2] shrink-0" aria-hidden="true" />;
+    case 'energy':
+    case 'commodities':
+      return <Layers className="h-3.5 w-3.5 text-[#9BAAC2] shrink-0" aria-hidden="true" />;
+    default:
+      return <ChartNoAxesCombined className="h-3.5 w-3.5 text-[#9BAAC2] shrink-0" aria-hidden="true" />;
+  }
 }
 
 export function PairSelector({
@@ -78,20 +102,21 @@ export function PairSelector({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="w-full h-11 px-3.5 bg-[#161B22] border border-[#262D3B] hover:border-[#343E52] rounded-lg text-left flex items-center justify-between gap-2 focus:outline-none focus:border-blue-500 transition-colors cursor-pointer"
+        className="w-full h-11 px-3.5 bg-[#111C30] border border-[#263750] hover:border-[#384C6B] rounded-lg text-left flex items-center justify-between gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2475F5] transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="text-sm font-semibold font-mono text-white whitespace-nowrap">
+          {selected && getInstrumentIcon(selected.category)}
+          <span className="text-sm font-semibold font-mono text-[#F4F7FF] whitespace-nowrap">
             {selected?.id ?? value}
           </span>
           {selected && (
-            <span className="text-xs text-slate-400 truncate">
+            <span className="text-xs text-[#9BAAC2] truncate">
               {selected.displayName}
             </span>
           )}
         </div>
         <ChevronDown
-          className={`h-4 w-4 text-slate-400 shrink-0 transition-transform ${
+          className={`h-4 w-4 text-[#9BAAC2] shrink-0 transition-transform ${
             open ? 'rotate-180' : ''
           }`}
           aria-hidden="true"
@@ -99,11 +124,11 @@ export function PairSelector({
       </button>
 
       {open && (
-        <div className="absolute z-40 mt-1.5 w-full bg-[#12161E] border border-[#2A3242] rounded-lg shadow-2xl overflow-hidden">
-          <div className="p-2 border-b border-[#222836]">
+        <div className="absolute z-40 mt-1.5 w-full bg-[#111C30] border border-[#263750] rounded-lg shadow-2xl overflow-hidden ring-1 ring-inset ring-white/[0.04]">
+          <div className="p-2 border-b border-[#263750] bg-[#17243A]">
             <div className="relative">
               <Search
-                className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+                className="h-3.5 w-3.5 text-[#9BAAC2] absolute left-3 top-1/2 -translate-y-1/2"
                 aria-hidden="true"
               />
               <input
@@ -113,7 +138,7 @@ export function PairSelector({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search symbol or name..."
-                className="w-full h-10 pl-8 pr-3 bg-[#0B0E13] border border-[#252C3A] rounded-md text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                className="w-full h-9 pl-8 pr-3 bg-[#080D18] border border-[#263750] rounded-md text-xs text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5]"
               />
             </div>
           </div>
@@ -121,10 +146,10 @@ export function PairSelector({
           <ul
             role="listbox"
             aria-label="Trading instruments"
-            className="max-h-60 overflow-y-auto py-1 divide-y divide-[#1A202B]"
+            className="max-h-60 overflow-y-auto py-1 divide-y divide-[#1D2D46]"
           >
             {filtered.length === 0 ? (
-              <li className="px-3.5 py-4 text-xs text-slate-400 text-center">
+              <li className="px-3.5 py-4 text-xs text-[#9BAAC2] text-center">
                 No matching instruments found.
               </li>
             ) : (
@@ -142,21 +167,24 @@ export function PairSelector({
                       }}
                       className={`w-full px-3.5 py-2.5 min-h-[44px] sm:min-h-[40px] text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-blue-600/15 text-white'
-                          : 'hover:bg-[#191F2B] text-slate-200'
+                          ? 'bg-[#2475F5]/20 text-[#F4F7FF]'
+                          : 'hover:bg-[#17243A] text-[#9BAAC2]'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold font-mono text-white">
-                          {inst.id}
-                        </div>
-                        <div className="text-xs text-slate-400 truncate">
-                          {inst.displayName}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {getInstrumentIcon(inst.category)}
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold font-mono text-[#F4F7FF]">
+                            {inst.id}
+                          </div>
+                          <div className="text-[11px] text-[#9BAAC2] truncate">
+                            {inst.displayName}
+                          </div>
                         </div>
                       </div>
                       {isSelected && (
                         <Check
-                          className="h-3.5 w-3.5 text-blue-400 shrink-0"
+                          className="h-3.5 w-3.5 text-[#2475F5] shrink-0"
                           aria-hidden="true"
                         />
                       )}

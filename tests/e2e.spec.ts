@@ -97,40 +97,137 @@ test.describe('Pipstine Functional Workflow Suite', () => {
     await page.goto('/');
   });
 
-  test('initial application loading and clean interface without technical metadata', async ({
+  test('initial application loading, SVG logo, editable contract size, and clean interface', async ({
     page,
   }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => consoleErrors.push(err.message));
+
+    await expect(page.locator('header svg')).toBeVisible();
     await expect(page.locator('header')).toContainText('Pipstine');
     await expect(page.locator('h1')).toContainText('Precision in Every Position.');
     await expect(page.locator('#account-balance')).toHaveValue('10000');
     await expect(page.locator('#account-currency')).toHaveValue('USD');
-    await expect(page.locator('#lot-profile-select')).toBeVisible();
+    await expect(page.locator('#contract-size')).toHaveValue('100000');
 
     const bodyText = await page.locator('main').innerText();
     expect(bodyText).not.toContain('Provider-published');
     expect(bodyText).not.toContain('Tick Size');
     expect(bodyText).not.toContain('Pip Size');
-    expect(bodyText).not.toContain('Contract Size');
     expect(bodyText).not.toContain('Profit Currency');
     expect(bodyText).not.toContain('Checked:');
+
+    expect(consoleErrors).toEqual([]);
   });
 
-  test('instrument selection and clean lot/contract type display', async ({ page }) => {
+  test('instrument selection updates editable Contract Size default cleanly', async ({
+    page,
+  }) => {
     await page.click('#instrument-select');
     await page.fill('input[placeholder="Search symbol or name..."]', 'GBP/USD');
     await page.click('text=GBP/USD');
     await expect(page.locator('#instrument-select')).toContainText('GBP/USD');
-    await expect(page.locator('#lot-profile-select')).toBeVisible();
+    await expect(page.locator('#contract-size')).toHaveValue('100000');
+
+    await page.click('button:has-text("Metals")');
+    await expect(page.locator('#instrument-select')).toContainText('XAU/USD');
+    await expect(page.locator('#contract-size')).toHaveValue('100');
   });
 
-  test('lot type switching recalculates units cleanly', async ({ page }) => {
-    await page.selectOption('#lot-profile-select', 'EUR/USD:otc_micro');
+  test('editing Contract Size directly recalculates position size and rejects cleared input', async ({
+    page,
+  }) => {
+    await page.fill('#contract-size', '10000');
     await page.fill('#entry-price', '1.08500');
     await page.fill('#stop-loss', '1.08300');
     await page.click('button:has-text("Calculate Lot Size")');
 
-    await expect(page.locator('span.text-4xl:has-text("50.00")')).toBeVisible();
+    await expect(page.locator('span.text-4xl:has-text("5.00")')).toBeVisible();
     await expect(page.getByText('50000 EUR', { exact: true })).toBeVisible();
+
+    // Clearing Contract Size must reject instead of silently falling back
+    await page.fill('#contract-size', '');
+    await page.click('button:has-text("Calculate Lot Size")');
+    await expect(
+      page.locator('text=Contract size must be a positive finite number.')
+    ).toBeVisible();
+  });
+
+  test('Buy (blue) and Sell (red) active styling toggles cleanly', async ({
+    page,
+  }) => {
+    const buyBtn = page.locator('button[aria-pressed]', { hasText: /^Buy$/ });
+    const sellBtn = page.locator('button[aria-pressed]', { hasText: /^Sell$/ });
+
+    await expect(buyBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(buyBtn).toHaveClass(/bg-blue-600/);
+    await expect(sellBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await sellBtn.click();
+    await expect(sellBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(sellBtn).toHaveClass(/bg-rose-600/);
+    await expect(buyBtn).not.toHaveClass(/bg-blue-600/);
+  });
+
+  test('side-by-side Entry Price and Pips methods switch automatically and produce matching results', async ({
+    page,
+  }) => {
+    await expect(page.locator('[data-testid="method-entry-price"]')).toBeVisible();
+    await expect(page.locator('[data-testid="method-pips"]')).toBeVisible();
+
+    // Calculate via Pips method
+    await page.fill('#sl-pips', '20');
+    await page.fill('#tp-pips', '60');
+    await expect(
+      page.locator('[data-testid="method-pips"] button')
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    await page.click('button:has-text("Calculate Lot Size")');
+    await expect(page.locator('span.text-4xl:has-text("0.50")')).toBeVisible();
+    await expect(page.locator('text=100.00 USD').first()).toBeVisible();
+    await expect(page.locator('text=1 : 3.00').first()).toBeVisible();
+
+    // Focusing Entry Price automatically switches back to Entry Price method without mixing Pips
+    await page.fill('#entry-price', '1.08500');
+    await page.fill('#stop-loss', '1.08100');
+    await page.fill('#take-profit', '');
+    await page.click('button:has-text("Calculate Lot Size")');
+
+    await expect(page.locator('span.text-4xl:has-text("0.25")')).toBeVisible();
+  });
+
+  test('Enter key advances focus naturally through Entry Price and Pips fields without premature submit', async ({
+    page,
+  }) => {
+    await page.focus('#entry-price');
+    await page.fill('#entry-price', '1.08500');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#stop-loss')).toBeFocused();
+
+    await page.fill('#stop-loss', '1.08300');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#take-profit')).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(
+      page.locator('button:has-text("Calculate Lot Size")')
+    ).toBeFocused();
+    // Should not have submitted unexpectedly before pressing Calculate
+    await expect(page.locator('text=Ready to Calculate')).toBeVisible();
+
+    // Pips sequence
+    await page.focus('#sl-pips');
+    await page.fill('#sl-pips', '20');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#tp-pips')).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(
+      page.locator('button:has-text("Calculate Lot Size")')
+    ).toBeFocused();
   });
 
   test('account balance input, currency selection, and risk input', async ({ page }) => {
@@ -172,8 +269,10 @@ test.describe('Pipstine Functional Workflow Suite', () => {
 
   test('reset functionality', async ({ page }) => {
     await page.fill('#account-balance', '50000');
+    await page.fill('#contract-size', '10000');
     await page.click('button:has-text("Reset")');
     await expect(page.locator('#account-balance')).toHaveValue('10000');
+    await expect(page.locator('#contract-size')).toHaveValue('100000');
   });
 
   test('PDF export and summary preview actions', async ({ page }) => {

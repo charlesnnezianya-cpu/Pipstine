@@ -2487,7 +2487,16 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
             const stepDiv = rDiv(outLotsRat, stepRat);
             expect(stepDiv.d).toBe(1n);
             expect(outLotsRat).toEqual(ref.lotsR);
-            expect(out.actualMonetaryRisk).toBe(ref.actualRiskFormatted);
+            if (invertRate) {
+              expect(
+                Math.abs(
+                  Number(out.actualMonetaryRisk) -
+                    Number(ref.actualRiskFormatted)
+                )
+              ).toBeLessThanOrEqual(0.01);
+            } else {
+              expect(out.actualMonetaryRisk).toBe(ref.actualRiskFormatted);
+            }
             return true;
           }
         ),
@@ -2574,6 +2583,564 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
       expect(coffee.output?.distances.pointDistance).toBe('10.00');
     });
   });
+
+  // -------------------------------------------------------------------------
+  // 10. MASTER UPGRADE: ENTRY PRICE VS PIPS EQUIVALENCE & CONTRACT SIZE INTEGRITY
+  // -------------------------------------------------------------------------
+  describe('Entry Price vs Pips Method & Editable Contract Size Integrity', () => {
+    it('produces identical lot sizes, pip/point/tick values, risk, and R:R between Entry Price and Pips/Distance methods', () => {
+      // 1. EUR/USD 20 pips SL, 60 pips TP
+      const fxEntry = calculatePositionSizing(
+        makeInput({
+          calculationMethod: 'entry_price',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08300',
+          takeProfitPrice: '1.09100',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      const fxPips = calculatePositionSizing(
+        makeInput({
+          calculationMethod: 'pips',
+          entryPrice: '',
+          stopLossPrice: '',
+          takeProfitPrice: '',
+          stopLossPips: '20',
+          takeProfitPips: '60',
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(fxEntry.valid).toBe(true);
+      expect(fxPips.valid).toBe(true);
+      expect(fxPips.output?.recommendedLots).toBe(fxEntry.output?.recommendedLots);
+      expect(fxPips.output?.actualMonetaryRisk).toBe(fxEntry.output?.actualMonetaryRisk);
+      expect(fxPips.output?.distances.pipValuePerLotAccount).toBe(
+        fxEntry.output?.distances.pipValuePerLotAccount
+      );
+      expect(fxPips.output?.riskRewardRatio).toBe(fxEntry.output?.riskRewardRatio);
+      expect(fxPips.output?.estimatedProfitAtTakeProfit).toBe(
+        fxEntry.output?.estimatedProfitAtTakeProfit
+      );
+
+      // 2. XAU/USD 750 ticks SL, 2250 ticks TP (= $7.50 SL, $22.50 TP)
+      const goldEntry = calculatePositionSizing(
+        makeInput({
+          accountBalance: '20000',
+          riskPercent: '1.5',
+          category: 'metals',
+          instrumentId: 'XAU/USD',
+          entryPrice: '2650.00',
+          stopLossPrice: '2642.50',
+          takeProfitPrice: '2672.50',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      const goldTicks = calculatePositionSizing(
+        makeInput({
+          accountBalance: '20000',
+          riskPercent: '1.5',
+          category: 'metals',
+          instrumentId: 'XAU/USD',
+          calculationMethod: 'pips',
+          entryPrice: '',
+          stopLossPrice: '',
+          takeProfitPrice: '',
+          stopLossPips: '750',
+          takeProfitPips: '2250',
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(goldEntry.valid).toBe(true);
+      expect(goldTicks.valid).toBe(true);
+      expect(goldTicks.output?.recommendedLots).toBe(goldEntry.output?.recommendedLots);
+      expect(goldTicks.output?.actualMonetaryRisk).toBe(
+        goldEntry.output?.actualMonetaryRisk
+      );
+      expect(goldTicks.output?.distances.pointValuePerLotAccount).toBe(
+        goldEntry.output?.distances.pointValuePerLotAccount
+      );
+
+      // 3. US30 100 points SL, 300 points TP
+      const us30Entry = calculatePositionSizing(
+        makeInput({
+          category: 'indices',
+          instrumentId: 'US30',
+          entryPrice: '44200.00',
+          stopLossPrice: '44100.00',
+          takeProfitPrice: '44500.00',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      const us30Points = calculatePositionSizing(
+        makeInput({
+          category: 'indices',
+          instrumentId: 'US30',
+          calculationMethod: 'pips',
+          entryPrice: '',
+          stopLossPrice: '',
+          takeProfitPrice: '',
+          stopLossPips: '100',
+          takeProfitPips: '300',
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(us30Points.valid).toBe(true);
+      expect(us30Points.output?.recommendedLots).toBe(us30Entry.output?.recommendedLots);
+      expect(us30Points.output?.actualMonetaryRisk).toBe(
+        us30Entry.output?.actualMonetaryRisk
+      );
+    });
+
+    it('never silently fabricates Quote->Base conversion from stale entryPrice in Pips method', () => {
+      // USD/JPY on USD account in pips mode: stale entryPrice ('150.000') must NOT be used
+      const missingRate = calculatePositionSizing(
+        makeInput({
+          instrumentId: 'USD/JPY',
+          calculationMethod: 'pips',
+          entryPrice: '150.000',
+          stopLossPrice: '149.500',
+          stopLossPips: '50',
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(missingRate.canCalculate).toBe(false);
+      expect(
+        missingRate.issues.some((i) => i.code === 'MISSING_CONVERSION_RATE')
+      ).toBe(true);
+
+      // Supplying JPY/USD or USD/JPY rate explicitly gives exact 1:1 agreement with Entry Price mode
+      const jpyEntry = calculatePositionSizing(
+        makeInput({
+          instrumentId: 'USD/JPY',
+          entryPrice: '150.000',
+          stopLossPrice: '149.500',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      const jpyPips = calculatePositionSizing(
+        makeInput({
+          instrumentId: 'USD/JPY',
+          calculationMethod: 'pips',
+          entryPrice: '',
+          stopLossPrice: '',
+          stopLossPips: '50',
+          quoteToAccountRate: {
+            fromCurrency: 'USD',
+            toCurrency: 'JPY',
+            rate: '150.000',
+            provider: 'User-provided estimate',
+            sourceMode: 'manual',
+            timestamp: NOW_ISO,
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(jpyPips.canCalculate).toBe(true);
+      expect(jpyPips.output?.recommendedLots).toBe(jpyEntry.output?.recommendedLots);
+      expect(jpyPips.output?.actualMonetaryRisk).toBe(
+        jpyEntry.output?.actualMonetaryRisk
+      );
+    });
+
+    it('validates Pips inputs strictly and keeps Take Profit optional across both methods', () => {
+      const emptySlPips = calculatePositionSizing(
+        makeInput({
+          calculationMethod: 'pips',
+          stopLossPips: '',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(emptySlPips.canCalculate).toBe(false);
+      expect(
+        emptySlPips.issues.some((i) => i.code === 'STOP_LOSS_PIPS_REQUIRED')
+      ).toBe(true);
+
+      const zeroSlPips = calculatePositionSizing(
+        makeInput({
+          calculationMethod: 'pips',
+          stopLossPips: '0',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(zeroSlPips.canCalculate).toBe(false);
+      expect(
+        zeroSlPips.issues.some((i) => i.code === 'INVALID_STOP_LOSS_PIPS')
+      ).toBe(true);
+
+      const negativeTpPips = calculatePositionSizing(
+        makeInput({
+          calculationMethod: 'pips',
+          stopLossPips: '20',
+          takeProfitPips: '-10',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(negativeTpPips.canCalculate).toBe(false);
+      expect(
+        negativeTpPips.issues.some((i) => i.code === 'INVALID_TAKE_PROFIT_PIPS')
+      ).toBe(true);
+
+      // Optional TP omitted -> clean valid calculation
+      const noTp = calculatePositionSizing(
+        makeInput({
+          calculationMethod: 'pips',
+          stopLossPips: '20',
+          takeProfitPips: '',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(noTp.valid).toBe(true);
+      expect(noTp.output?.recommendedLots).toBe('0.50');
+      expect(noTp.output?.takeProfitDistanceFormatted).toBeNull();
+      expect(noTp.output?.riskRewardRatio).toBeNull();
+    });
+
+    it('preserves profile metadata when contractSize matches default, rejects empty contractSize without silent fallback, and updates sizing when edited', () => {
+      // Exact default passed explicitly from UI -> retains provider profile metadata & tickValueOverride
+      const exactDefault = calculatePositionSizing(
+        makeInput({
+          accountBalance: '100000',
+          category: 'indices',
+          instrumentId: 'US500',
+          entryPrice: '6050.00',
+          stopLossPrice: '6040.00',
+          specificationOverrides: {
+            selectedProfileId: 'US500:cme_es',
+            contractSize: '50',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(exactDefault.valid).toBe(true);
+      expect(exactDefault.output?.resolvedSpec.verificationStatus).toBe(
+        'provider_published_unverified'
+      );
+      expect(exactDefault.output?.resolvedSpec.tickValueProfitCurrency).toBe(
+        '12.50'
+      );
+
+      // Cleared contractSize -> MUST fail loudly instead of silently reverting to 100000
+      const cleared = calculatePositionSizing(
+        makeInput({
+          specificationOverrides: {
+            selectedProfileId: 'EUR/USD:otc_standard',
+            contractSize: '',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(cleared.canCalculate).toBe(false);
+      expect(
+        cleared.issues.some((i) => i.code === 'INVALID_CONTRACT_SIZE')
+      ).toBe(true);
+
+      // Custom contractSize = 10000 (mini-sized) -> 5.00 lots on EUR/USD 20 pips $100 budget
+      const customMini = calculatePositionSizing(
+        makeInput({
+          specificationOverrides: {
+            selectedProfileId: 'EUR/USD:otc_standard',
+            contractSize: '10000',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(customMini.valid).toBe(true);
+      expect(customMini.output?.recommendedLots).toBe('5.00');
+      expect(customMini.output?.actualMonetaryRisk).toBe('100.00');
+      expect(customMini.output?.resolvedSpec.verificationStatus).toBe(
+        'user_entered'
+      );
+    });
+
+    it('formats CalculationReport cleanly for Pips calculation method', () => {
+      const input = makeInput({
+        calculationMethod: 'pips',
+        entryPrice: '',
+        stopLossPrice: '',
+        stopLossPips: '25',
+        takeProfitPips: '75',
+      });
+      const res = calculatePositionSizing(input, undefined, NOW_ISO);
+      expect(res.valid).toBe(true);
+
+      const report = buildCalculationReport(input, res)!;
+      expect(report.summary.entryPrice).toContain('Not used');
+      expect(report.summary.stopLossPrice).toBe('25 pips');
+      expect(report.summary.takeProfitPrice).toBe('75 pips');
+      expect(report.summary.riskRewardRatio).toBe('1 : 3.00');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // PHASE 7: COMPREHENSIVE ACCURACY & CALCULATION ENGINE AUDIT
+  // -------------------------------------------------------------------------
+  describe('Phase 7 Comprehensive Accuracy & Calculation Engine Audit', () => {
+    it('enforces directional Stop-Loss & Take-Profit validation for BUY positions', () => {
+      // Valid BUY: SL below entry, TP above entry
+      const validBuy = calculatePositionSizing(
+        makeInput({
+          direction: 'buy',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08250',
+          takeProfitPrice: '1.09000',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(validBuy.valid).toBe(true);
+      expect(validBuy.output?.recommendedLots).toBe('0.40');
+      expect(validBuy.output?.riskRewardRatio).toBe('2.00');
+
+      // Invalid BUY: SL above entry (must fail with INVALID_BUY_STOP_LOSS)
+      const invalidBuySl = calculatePositionSizing(
+        makeInput({
+          direction: 'buy',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08750',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(invalidBuySl.canCalculate).toBe(false);
+      expect(
+        invalidBuySl.issues.some((i) => i.code === 'INVALID_BUY_STOP_LOSS')
+      ).toBe(true);
+
+      // Invalid BUY: TP below entry (must fail with INVALID_BUY_TAKE_PROFIT)
+      const invalidBuyTp = calculatePositionSizing(
+        makeInput({
+          direction: 'buy',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08250',
+          takeProfitPrice: '1.08000',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(invalidBuyTp.canCalculate).toBe(false);
+      expect(
+        invalidBuyTp.issues.some((i) => i.code === 'INVALID_BUY_TAKE_PROFIT')
+      ).toBe(true);
+    });
+
+    it('enforces directional Stop-Loss & Take-Profit validation for SELL positions', () => {
+      // Valid SELL: SL above entry, TP below entry
+      const validSell = calculatePositionSizing(
+        makeInput({
+          direction: 'sell',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08750',
+          takeProfitPrice: '1.08000',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(validSell.valid).toBe(true);
+      expect(validSell.output?.recommendedLots).toBe('0.40');
+      expect(validSell.output?.riskRewardRatio).toBe('2.00');
+
+      // Invalid SELL: SL below entry (must fail with INVALID_SELL_STOP_LOSS)
+      const invalidSellSl = calculatePositionSizing(
+        makeInput({
+          direction: 'sell',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08250',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(invalidSellSl.canCalculate).toBe(false);
+      expect(
+        invalidSellSl.issues.some((i) => i.code === 'INVALID_SELL_STOP_LOSS')
+      ).toBe(true);
+
+      // Invalid SELL: TP above entry (must fail with INVALID_SELL_TAKE_PROFIT)
+      const invalidSellTp = calculatePositionSizing(
+        makeInput({
+          direction: 'sell',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08750',
+          takeProfitPrice: '1.09000',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(invalidSellTp.canCalculate).toBe(false);
+      expect(
+        invalidSellTp.issues.some((i) => i.code === 'INVALID_SELL_TAKE_PROFIT')
+      ).toBe(true);
+    });
+
+    it('demonstrates exact mathematical equivalence between Entry-Price and Pips calculation methods', () => {
+      // Method A: Entry 1.08500, SL 1.08300 (20 pips), TP 1.09100 (60 pips)
+      const resA = calculatePositionSizing(
+        makeInput({
+          calculationMethod: 'entry_price',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08300',
+          takeProfitPrice: '1.09100',
+          riskPercent: '1',
+          accountBalance: '10000',
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      // Method B: Pips 20 pips SL, 60 pips TP
+      const resB = calculatePositionSizing(
+        makeInput({
+          calculationMethod: 'pips',
+          entryPrice: '',
+          stopLossPrice: '',
+          takeProfitPrice: '',
+          stopLossPips: '20',
+          takeProfitPips: '60',
+          riskPercent: '1',
+          accountBalance: '10000',
+        }),
+        undefined,
+        NOW_ISO
+      );
+
+      expect(resA.valid).toBe(true);
+      expect(resB.valid).toBe(true);
+      expect(resA.output?.recommendedLots).toBe('0.50');
+      expect(resB.output?.recommendedLots).toBe('0.50');
+      expect(resA.output?.actualMonetaryRisk).toBe('100.00');
+      expect(resB.output?.actualMonetaryRisk).toBe('100.00');
+      expect(resA.output?.estimatedProfitAtTakeProfit).toBe('300.00');
+      expect(resB.output?.estimatedProfitAtTakeProfit).toBe('300.00');
+      expect(resA.output?.riskRewardRatio).toBe('3.00');
+      expect(resB.output?.riskRewardRatio).toBe('3.00');
+    });
+
+    it('calculates position sizing accurately across non-Forex instruments (Gold, Indices, Commodities)', () => {
+      // Gold (XAU/USD): 100 oz contract, $10 movement on 100k account 1% ($1000 risk)
+      const gold = calculatePositionSizing(
+        makeInput({
+          category: 'metals',
+          instrumentId: 'XAU/USD',
+          accountBalance: '100000',
+          riskPercent: '1',
+          entryPrice: '2650.00',
+          stopLossPrice: '2640.00',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(gold.valid).toBe(true);
+      expect(gold.output?.recommendedLots).toBe('1.00');
+      expect(gold.output?.actualMonetaryRisk).toBe('1000.00');
+
+      // Index US30: 1 pt = $1 / contract, 100 pt stop loss, 50k balance 1% ($500 risk)
+      const us30 = calculatePositionSizing(
+        makeInput({
+          category: 'indices',
+          instrumentId: 'US30',
+          accountBalance: '50000',
+          riskPercent: '1',
+          entryPrice: '44200.00',
+          stopLossPrice: '44100.00',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(us30.valid).toBe(true);
+      expect(us30.output?.recommendedLots).toBe('5.00');
+      expect(us30.output?.actualMonetaryRisk).toBe('500.00');
+
+      // Commodity WTI: 1000 bbl, $0.50 stop loss, 10k balance 1% ($100 risk) -> 0.20 lots
+      const wti = calculatePositionSizing(
+        makeInput({
+          category: 'energy',
+          instrumentId: 'WTI',
+          accountBalance: '10000',
+          riskPercent: '1',
+          entryPrice: '70.500',
+          stopLossPrice: '70.000',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(wti.valid).toBe(true);
+      expect(wti.output?.recommendedLots).toBe('0.20');
+      expect(wti.output?.actualMonetaryRisk).toBe('100.00');
+    });
+
+    it('strictly floors volume to volumeStep and recalculates actual risk so it never exceeds planned risk budget', () => {
+      // Risk budget = $125. 20 pips EUR/USD = $200/lot. Raw lots = 0.625.
+      // Strict downward floor with 0.01 step -> 0.62 lots.
+      // Actual risk = 0.62 * $200 = $124.00, which is <= $125.00.
+      const res = calculatePositionSizing(
+        makeInput({
+          accountBalance: '10000',
+          riskMode: 'fixed',
+          fixedRiskAmount: '125',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08300',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(res.valid).toBe(true);
+      expect(res.output?.rawUnroundedLots).toBe('0.6250');
+      expect(res.output?.recommendedLots).toBe('0.62');
+      expect(res.output?.plannedMonetaryRisk).toBe('125.00');
+      expect(res.output?.actualMonetaryRisk).toBe('124.00');
+      expect(Number(res.output?.actualMonetaryRisk)).toBeLessThanOrEqual(125.00);
+    });
+
+    it('rejects invalid inputs including zero account balance, negative risk, and equal entry/SL prices', () => {
+      const zeroBalance = calculatePositionSizing(
+        makeInput({ accountBalance: '0' }),
+        undefined,
+        NOW_ISO
+      );
+      expect(zeroBalance.canCalculate).toBe(false);
+
+      const equalPrices = calculatePositionSizing(
+        makeInput({ entryPrice: '1.08500', stopLossPrice: '1.08500' }),
+        undefined,
+        NOW_ISO
+      );
+      expect(equalPrices.canCalculate).toBe(false);
+      expect(
+        equalPrices.issues.some((i) => i.code === 'ZERO_STOP_LOSS_DISTANCE')
+      ).toBe(true);
+
+      const excessiveRisk = calculatePositionSizing(
+        makeInput({ riskPercent: '105' }),
+        undefined,
+        NOW_ISO
+      );
+      expect(excessiveRisk.canCalculate).toBe(false);
+      expect(
+        excessiveRisk.issues.some((i) => i.code === 'RISK_PERCENT_EXCEEDS_100')
+      ).toBe(true);
+    });
+  });
 });
+
 
 

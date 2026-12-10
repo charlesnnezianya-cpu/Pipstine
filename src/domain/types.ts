@@ -7,6 +7,8 @@ export type AssetCategory =
 
 export type TradeDirection = 'buy' | 'sell';
 
+export type CalculationMethod = 'entry_price' | 'pips';
+
 export type RiskMode = 'percentage' | 'fixed';
 
 export type SpreadApplicationMode = 'additive_cost' | 'included_in_entry_sl';
@@ -147,9 +149,12 @@ export interface PositionCalculationInput {
   category: AssetCategory;
   instrumentId: string;
   direction: TradeDirection;
+  calculationMethod?: CalculationMethod;
   entryPrice: string;
   stopLossPrice: string;
   takeProfitPrice?: string;
+  stopLossPips?: string;
+  takeProfitPips?: string;
   priceSourceMode: PriceSourceMode;
   /** ISO timestamp of market quote if delayed/live/manual staleness is tracked */
   priceTimestamp?: string;

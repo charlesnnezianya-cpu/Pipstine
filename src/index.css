@@ -6,13 +6,35 @@
   :root {
     color-scheme: dark;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --pipstine-bg: #080D18;
+    --pipstine-surface-primary: #111C30;
+    --pipstine-surface-secondary: #17243A;
+    --pipstine-surface-elevated: #1D2D46;
+    --pipstine-blue: #2475F5;
+    --pipstine-blue-soft: #75A8FF;
+    --pipstine-red: #E34B59;
+    --pipstine-red-soft: #FF8290;
+    --pipstine-text-main: #F4F7FF;
+    --pipstine-text-secondary: #9BAAC2;
+    --pipstine-text-muted: #687A96;
+    --pipstine-border: #263750;
+    --pipstine-success: #22C58B;
+    --pipstine-warning: #E9B949;
+    --pipstine-error: #E34B59;
   }
 
   body {
-    background-color: #050608;
-    color: #ffffff;
+    background-color: #080D18;
+    background-image: radial-gradient(
+      ellipse 85% 42% at 50% -10%,
+      rgba(36, 117, 245, 0.12),
+      transparent 70%
+    );
+    background-repeat: no-repeat;
+    color: #F4F7FF;
     letter-spacing: 0.005em;
     overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
   }
 
   .font-mono {

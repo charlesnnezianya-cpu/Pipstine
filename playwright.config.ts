@@ -1,4 +1,8 @@
+import fs from 'node:fs';
 import { defineConfig } from '@playwright/test';
+
+const containerChromiumPath =
+  '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
 
 export default defineConfig({
   testDir: './tests',
@@ -7,6 +11,9 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:3000',
     headless: true,
+    launchOptions: fs.existsSync(containerChromiumPath)
+      ? { executablePath: containerChromiumPath }
+      : undefined,
   },
   webServer: {
     command: 'npm run dev',

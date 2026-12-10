@@ -45,10 +45,32 @@ export function calculatePositionSizing(
   const spec = validation.resolvedSpec;
   const profitRate = validation.profitRate;
 
+  const calculationMethod = input.calculationMethod ?? 'entry_price';
   const accountBalance = new Decimal(input.accountBalance.trim());
-  const entryPrice = new Decimal(input.entryPrice.trim());
-  const stopLossPrice = new Decimal(input.stopLossPrice.trim());
-  const takeProfitPrice = parsePositiveDecimal(input.takeProfitPrice);
+
+  let entryPrice: Decimal;
+  let stopLossPrice: Decimal;
+  let takeProfitPrice: Decimal | null;
+
+  if (calculationMethod === 'pips') {
+    const unitIncrement =
+      inst.distanceUnit === 'pip'
+        ? new Decimal(spec.pipSize!)
+        : inst.distanceUnit === 'point'
+          ? new Decimal(spec.pointSize ?? '1')
+          : new Decimal(spec.tickSize);
+
+    const slUnits = new Decimal(input.stopLossPips!.trim());
+    entryPrice = new Decimal(0);
+    stopLossPrice = slUnits.mul(unitIncrement);
+
+    const tpUnits = parsePositiveDecimal(input.takeProfitPips);
+    takeProfitPrice = tpUnits ? tpUnits.mul(unitIncrement) : null;
+  } else {
+    entryPrice = new Decimal(input.entryPrice.trim());
+    stopLossPrice = new Decimal(input.stopLossPrice.trim());
+    takeProfitPrice = parsePositiveDecimal(input.takeProfitPrice);
+  }
 
   const profitToAccountRate = new Decimal(profitRate.rate);
   const commissionToAccountRate = validation.commissionRate

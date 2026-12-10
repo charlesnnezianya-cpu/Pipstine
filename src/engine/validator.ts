@@ -114,12 +114,21 @@ function resolveInstrumentSpecification(
     return { spec: null, issues };
   }
 
-  const contractSize =
-    overrides?.contractSize?.trim() || selectedProfile?.contractSize || '';
+  const hasExplicitContractSize = overrides?.contractSize !== undefined;
+  const contractSize = hasExplicitContractSize
+    ? overrides!.contractSize!.trim()
+    : selectedProfile?.contractSize || '';
+  const parsedContractSize = parsePositiveDecimal(contractSize);
+  const isContractSizeModified = hasExplicitContractSize
+    ? !selectedProfile ||
+      !parsedContractSize ||
+      !parsedContractSize.eq(new Decimal(selectedProfile.contractSize))
+    : false;
+
   const tickSize =
     overrides?.tickSize?.trim() || selectedProfile?.tickSize || '';
   const hasSizeOrTickOverride = Boolean(
-    overrides?.contractSize?.trim() || overrides?.tickSize?.trim()
+    isContractSizeModified || overrides?.tickSize?.trim()
   );
   const tickValueOverride =
     overrides?.tickValueOverride?.trim() ||
@@ -245,15 +254,15 @@ function resolveInstrumentSpecification(
   const volumePrecision = new Decimal(volumeStep).decimalPlaces();
 
   const isCustomModified = Boolean(
-    overrides &&
-      (overrides.contractSize?.trim() ||
-        overrides.tickSize?.trim() ||
-        overrides.volumeStep?.trim() ||
-        overrides.volumeMin?.trim() ||
-        overrides.tickValueOverride?.trim() ||
-        overrides.pointSize?.trim() ||
-        overrides.pipSize?.trim() ||
-        overrides.profitCurrency?.trim())
+    isContractSizeModified ||
+      (overrides &&
+        (overrides.tickSize?.trim() ||
+          overrides.volumeStep?.trim() ||
+          overrides.volumeMin?.trim() ||
+          overrides.tickValueOverride?.trim() ||
+          overrides.pointSize?.trim() ||
+          overrides.pipSize?.trim() ||
+          overrides.profitCurrency?.trim()))
   );
 
   // Never mark unverified or user-entered specs as verified
@@ -345,12 +354,22 @@ export function validatePositionCalculation(
     });
   }
 
-  // 3. Numerical precision warnings (> 8 decimals)
-  for (const [field, val] of [
-    ['entryPrice', input.entryPrice],
-    ['stopLossPrice', input.stopLossPrice],
-    ['takeProfitPrice', input.takeProfitPrice],
-  ] as const) {
+  const calculationMethod = input.calculationMethod ?? 'entry_price';
+
+  // 3. Numerical precision warnings (> 8 decimals) on active method inputs
+  const precisionFields =
+    calculationMethod === 'pips'
+      ? ([
+          ['stopLossPips', input.stopLossPips],
+          ['takeProfitPips', input.takeProfitPips],
+        ] as const)
+      : ([
+          ['entryPrice', input.entryPrice],
+          ['stopLossPrice', input.stopLossPrice],
+          ['takeProfitPrice', input.takeProfitPrice],
+        ] as const);
+
+  for (const [field, val] of precisionFields) {
     if (val && countDecimals(val) > 8) {
       issues.push({
         code: 'EXCESSIVE_PRICE_PRECISION',
@@ -462,59 +481,136 @@ export function validatePositionCalculation(
     }
   }
 
-  // 7. Entry, Stop-Loss, and Take-Profit directional validation
+  // 7. Entry / Stop-Loss / Take-Profit validation for active calculation method
   const validEntry = isPositiveFiniteDecimal(input.entryPrice);
-  const validSl = isPositiveFiniteDecimal(input.stopLossPrice);
 
-  if (validEntry && validSl) {
-    const trimmedEntry = input.entryPrice.trim();
-    const trimmedSl = input.stopLossPrice.trim();
-    const entry = new Decimal(trimmedEntry);
-    const sl = new Decimal(trimmedSl);
+  if (calculationMethod === 'pips') {
+    const rawSlPips = input.stopLossPips?.trim() ?? '';
+    const rawTpPips = input.takeProfitPips?.trim() ?? '';
+    const distanceLabel =
+      instrument?.distanceUnit === 'point'
+        ? 'points'
+        : instrument?.distanceUnit === 'tick'
+          ? 'ticks'
+          : 'pips';
 
-    if (entry.eq(sl)) {
+    if (!rawSlPips) {
       issues.push({
-        code: 'ZERO_STOP_LOSS_DISTANCE',
+        code: 'STOP_LOSS_PIPS_REQUIRED',
         severity: 'error',
-        field: 'stopLossPrice',
-        message: 'Stop-loss price cannot equal entry price.',
+        field: 'stopLossPips',
+        message: `Stop-loss distance in ${distanceLabel} is required.`,
       });
-    } else if (input.direction === 'buy' && sl.gt(entry)) {
+    } else if (!isPositiveFiniteDecimal(rawSlPips)) {
       issues.push({
-        code: 'INVALID_BUY_STOP_LOSS',
+        code: 'INVALID_STOP_LOSS_PIPS',
         severity: 'error',
-        field: 'stopLossPrice',
-        message: `Invalid Stop-Loss for Buy position: ${trimmedSl} must be below Entry Price (${trimmedEntry}).`,
-      });
-    } else if (input.direction === 'sell' && sl.lt(entry)) {
-      issues.push({
-        code: 'INVALID_SELL_STOP_LOSS',
-        severity: 'error',
-        field: 'stopLossPrice',
-        message: `Invalid Stop-Loss for Sell position: ${trimmedSl} must be above Entry Price (${trimmedEntry}).`,
+        field: 'stopLossPips',
+        message: `Stop-loss (${distanceLabel}) must be a finite positive number greater than zero.`,
       });
     }
 
-    if (
-      input.takeProfitPrice &&
-      isPositiveFiniteDecimal(input.takeProfitPrice)
-    ) {
-      const trimmedTp = input.takeProfitPrice.trim();
-      const tp = new Decimal(trimmedTp);
-      if (input.direction === 'buy' && tp.lte(entry)) {
+    if (rawTpPips && !isPositiveFiniteDecimal(rawTpPips)) {
+      issues.push({
+        code: 'INVALID_TAKE_PROFIT_PIPS',
+        severity: 'error',
+        field: 'takeProfitPips',
+        message: `Take-profit (${distanceLabel}) must be a positive number when provided.`,
+      });
+    }
+  } else {
+    const rawEntry = input.entryPrice?.trim() ?? '';
+    const rawSl = input.stopLossPrice?.trim() ?? '';
+    const rawTp = input.takeProfitPrice?.trim() ?? '';
+    const validSl = isPositiveFiniteDecimal(rawSl);
+
+    if (!rawEntry) {
+      issues.push({
+        code: 'ENTRY_PRICE_REQUIRED',
+        severity: 'error',
+        field: 'entryPrice',
+        message: 'Entry price is required.',
+      });
+    } else if (!validEntry) {
+      issues.push({
+        code: 'INVALID_ENTRY_PRICE',
+        severity: 'error',
+        field: 'entryPrice',
+        message: 'Entry price must be a finite positive number greater than zero.',
+      });
+    }
+
+    if (!rawSl) {
+      issues.push({
+        code: 'STOP_LOSS_REQUIRED',
+        severity: 'error',
+        field: 'stopLossPrice',
+        message: 'Stop-loss price is required.',
+      });
+    } else if (!validSl) {
+      issues.push({
+        code: 'INVALID_STOP_LOSS_PRICE',
+        severity: 'error',
+        field: 'stopLossPrice',
+        message:
+          'Stop-loss price must be a finite positive number greater than zero.',
+      });
+    }
+
+    if (rawTp && !isPositiveFiniteDecimal(rawTp)) {
+      issues.push({
+        code: 'INVALID_TAKE_PROFIT_PRICE',
+        severity: 'error',
+        field: 'takeProfitPrice',
+        message:
+          'Take-profit price must be a positive number when provided.',
+      });
+    }
+
+    if (validEntry && validSl) {
+      const entry = new Decimal(rawEntry);
+      const sl = new Decimal(rawSl);
+
+      if (entry.eq(sl)) {
         issues.push({
-          code: 'INVALID_BUY_TAKE_PROFIT',
+          code: 'ZERO_STOP_LOSS_DISTANCE',
           severity: 'error',
-          field: 'takeProfitPrice',
-          message: `Invalid Take-Profit for Buy position: ${trimmedTp} must be above Entry Price (${trimmedEntry}).`,
+          field: 'stopLossPrice',
+          message: 'Stop-loss price cannot equal entry price.',
         });
-      } else if (input.direction === 'sell' && tp.gte(entry)) {
+      } else if (input.direction === 'buy' && sl.gt(entry)) {
         issues.push({
-          code: 'INVALID_SELL_TAKE_PROFIT',
+          code: 'INVALID_BUY_STOP_LOSS',
           severity: 'error',
-          field: 'takeProfitPrice',
-          message: `Invalid Take-Profit for Sell position: ${trimmedTp} must be below Entry Price (${trimmedEntry}).`,
+          field: 'stopLossPrice',
+          message: `Invalid Stop-Loss for Buy position: ${rawSl} must be below Entry Price (${rawEntry}).`,
         });
+      } else if (input.direction === 'sell' && sl.lt(entry)) {
+        issues.push({
+          code: 'INVALID_SELL_STOP_LOSS',
+          severity: 'error',
+          field: 'stopLossPrice',
+          message: `Invalid Stop-Loss for Sell position: ${rawSl} must be above Entry Price (${rawEntry}).`,
+        });
+      }
+
+      if (rawTp && isPositiveFiniteDecimal(rawTp)) {
+        const tp = new Decimal(rawTp);
+        if (input.direction === 'buy' && tp.lte(entry)) {
+          issues.push({
+            code: 'INVALID_BUY_TAKE_PROFIT',
+            severity: 'error',
+            field: 'takeProfitPrice',
+            message: `Invalid Take-Profit for Buy position: ${rawTp} must be above Entry Price (${rawEntry}).`,
+          });
+        } else if (input.direction === 'sell' && tp.gte(entry)) {
+          issues.push({
+            code: 'INVALID_SELL_TAKE_PROFIT',
+            severity: 'error',
+            field: 'takeProfitPrice',
+            message: `Invalid Take-Profit for Sell position: ${rawTp} must be below Entry Price (${rawEntry}).`,
+          });
+        }
       }
     }
   }
@@ -522,6 +618,10 @@ export function validatePositionCalculation(
   // 8. Currency Conversion Resolution (Profit Currency -> Account Currency)
   let profitRate: CurrencyRateRecord | null = null;
   let commissionRate: CurrencyRateRecord | null = null;
+  const entryPriceForConversion =
+    calculationMethod === 'entry_price' && validEntry
+      ? input.entryPrice
+      : undefined;
 
   if (instrument) {
     const accountUpper = normalizedAccountCurrency;
@@ -536,7 +636,7 @@ export function validatePositionCalculation(
       toCurrency: accountUpper,
       instrumentBaseCurrency: instrument.baseCurrency,
       instrumentQuoteCurrency: instrument.quoteCurrency,
-      entryPrice: validEntry ? input.entryPrice : undefined,
+      entryPrice: entryPriceForConversion,
       suppliedRate: input.quoteToAccountRate ?? null,
       crossLegs: input.crossConversionLegs ?? [],
       nowIso,
@@ -605,7 +705,7 @@ export function validatePositionCalculation(
         toCurrency: accountUpper,
         instrumentBaseCurrency: instrument.baseCurrency,
         instrumentQuoteCurrency: instrument.quoteCurrency,
-        entryPrice: validEntry ? input.entryPrice : undefined,
+        entryPrice: entryPriceForConversion,
         suppliedRate:
           input.commissionToAccountRate ??
           (profitRate && profitRate.fromCurrency.toUpperCase() === commCurrency

@@ -84,6 +84,28 @@ export function buildCalculationReport(
   const pathSuffix =
     rate.path && rate.path.length > 0 ? ` via ${rate.path.join(' -> ')}` : '';
 
+  const isPipsMethod = input.calculationMethod === 'pips';
+  const distanceUnitLabel =
+    result.instrument.distanceUnit === 'pip'
+      ? 'pips'
+      : result.instrument.distanceUnit === 'point'
+        ? 'points'
+        : 'ticks';
+  const methodTag =
+    result.instrument.distanceUnit === 'pip' ? 'Pips method' : 'Distance method';
+
+  const entrySummary = isPipsMethod
+    ? `Not used (${methodTag})`
+    : `${input.entryPrice} (${input.priceSourceMode} price)`;
+  const stopLossSummary = isPipsMethod
+    ? `${input.stopLossPips?.trim() ?? ''} ${distanceUnitLabel}`
+    : input.stopLossPrice;
+  const takeProfitSummary = isPipsMethod
+    ? input.takeProfitPips?.trim()
+      ? `${input.takeProfitPips.trim()} ${distanceUnitLabel}`
+      : 'Not provided'
+    : input.takeProfitPrice?.trim() || 'Not provided';
+
   return {
     reportId,
     generatedAt: result.calculatedAt,
@@ -95,9 +117,9 @@ export function buildCalculationReport(
       direction: input.direction === 'buy' ? 'Buy (Long)' : 'Sell (Short)',
       accountBalance: `${input.accountBalance} ${input.accountCurrency}`,
       accountCurrency: input.accountCurrency,
-      entryPrice: `${input.entryPrice} (${input.priceSourceMode} price)`,
-      stopLossPrice: input.stopLossPrice,
-      takeProfitPrice: input.takeProfitPrice?.trim() || 'Not provided',
+      entryPrice: entrySummary,
+      stopLossPrice: stopLossSummary,
+      takeProfitPrice: takeProfitSummary,
       selectedRisk,
       plannedRiskPercent: `${out.plannedRiskPercent}%`,
       plannedMonetaryRisk: `${out.plannedMonetaryRisk} ${input.accountCurrency}`,

@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js';
 
 Decimal.set({
-  precision: 28,
+  precision: 40,
   rounding: Decimal.ROUND_HALF_UP,
   toExpNeg: -30,
   toExpPos: 30,

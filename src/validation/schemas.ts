@@ -47,16 +47,15 @@ export const PositionCalculationInputSchema = z.object({
   category: z.enum(['forex', 'metals', 'indices', 'energy', 'commodities']),
   instrumentId: z.string().trim().min(1, 'Instrument selection is required.'),
   direction: z.enum(['buy', 'sell']),
-  entryPrice: positiveDecimalString('Entry price'),
-  stopLossPrice: positiveDecimalString('Stop-loss price'),
+  calculationMethod: z.enum(['entry_price', 'pips']).optional(),
+  entryPrice: z.string().trim().optional(),
+  stopLossPrice: z.string().trim().optional(),
   takeProfitPrice: z
     .string()
     .trim()
-    .optional()
-    .refine(
-      (val) => !val || parsePositiveDecimal(val) !== null,
-      'Take-profit price must be a positive number when provided.'
-    ),
+    .optional(),
+  stopLossPips: z.string().trim().optional(),
+  takeProfitPips: z.string().trim().optional(),
   priceSourceMode: z.enum(['manual', 'delayed', 'live']),
   priceTimestamp: z.string().optional(),
   riskMode: z.enum(['percentage', 'fixed']),
