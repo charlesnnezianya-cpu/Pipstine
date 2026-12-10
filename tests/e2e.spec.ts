@@ -106,9 +106,10 @@ test.describe('Pipstine Functional Workflow Suite', () => {
     });
     page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-    await expect(page.locator('header svg')).toBeVisible();
+    await expect(page.locator('header svg').first()).toBeVisible();
     await expect(page.locator('header')).toContainText('Pipstine');
-    await expect(page.locator('h1')).toContainText('Precision in Every Position.');
+    await expect(page.locator('h1')).toContainText('Position Sizing');
+    await expect(page.getByText('Precision in Every Position.').first()).toBeVisible();
     await expect(page.locator('#account-balance')).toHaveValue('10000');
     await expect(page.locator('#account-currency')).toHaveValue('USD');
     await expect(page.locator('#contract-size')).toHaveValue('100000');
@@ -152,7 +153,7 @@ test.describe('Pipstine Functional Workflow Suite', () => {
     await page.fill('#contract-size', '');
     await page.click('button:has-text("Calculate Lot Size")');
     await expect(
-      page.locator('text=Contract size must be a positive finite number.')
+      page.locator('text=Contract size must be a positive finite number.').first()
     ).toBeVisible();
   });
 
@@ -172,25 +173,32 @@ test.describe('Pipstine Functional Workflow Suite', () => {
     await expect(buyBtn).not.toHaveClass(/bg-blue-600/);
   });
 
-  test('side-by-side Entry Price and Pips methods switch automatically and produce matching results', async ({
+  test('single switchable calculation method toggles between Entry Price and Pips cleanly', async ({
     page,
   }) => {
+    // Default method is Entry Price
     await expect(page.locator('[data-testid="method-entry-price"]')).toBeVisible();
+    await expect(page.locator('[data-testid="method-pips"]')).toHaveCount(0);
+
+    // Switch to using Pips
+    await page.click('button:has-text("Switch to using Pips")');
     await expect(page.locator('[data-testid="method-pips"]')).toBeVisible();
+    await expect(page.locator('[data-testid="method-entry-price"]')).toHaveCount(0);
 
     // Calculate via Pips method
     await page.fill('#sl-pips', '20');
     await page.fill('#tp-pips', '60');
-    await expect(
-      page.locator('[data-testid="method-pips"] button')
-    ).toHaveAttribute('aria-pressed', 'true');
 
     await page.click('button:has-text("Calculate Lot Size")');
     await expect(page.locator('span.text-4xl:has-text("0.50")')).toBeVisible();
     await expect(page.locator('text=100.00 USD').first()).toBeVisible();
     await expect(page.locator('text=1 : 3.00').first()).toBeVisible();
 
-    // Focusing Entry Price automatically switches back to Entry Price method without mixing Pips
+    // Switch back to Entry Price method
+    await page.click('button:has-text("Switch to Entry Price")');
+    await expect(page.locator('[data-testid="method-entry-price"]')).toBeVisible();
+    await expect(page.locator('[data-testid="method-pips"]')).toHaveCount(0);
+
     await page.fill('#entry-price', '1.08500');
     await page.fill('#stop-loss', '1.08100');
     await page.fill('#take-profit', '');
@@ -218,7 +226,8 @@ test.describe('Pipstine Functional Workflow Suite', () => {
     // Should not have submitted unexpectedly before pressing Calculate
     await expect(page.locator('text=Ready to Calculate')).toBeVisible();
 
-    // Pips sequence
+    // Switch to Pips sequence
+    await page.click('button:has-text("Switch to using Pips")');
     await page.focus('#sl-pips');
     await page.fill('#sl-pips', '20');
     await page.keyboard.press('Enter');

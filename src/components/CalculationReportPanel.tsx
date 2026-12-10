@@ -128,7 +128,7 @@ export function CalculationReportPanel({
           <div className="p-3 sm:p-4 bg-[#080D18] border border-[#263750] rounded-lg space-y-3 text-xs overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#263750] pb-2">
               <span className="font-bold text-[#F4F7FF]">
-                Position Sizing Technical Summary
+                Position Sizing Summary
               </span>
               <span className="font-mono text-[11px] text-[#9BAAC2]">
                 {report.generatedAt.slice(0, 19).replace('T', ' ')} UTC

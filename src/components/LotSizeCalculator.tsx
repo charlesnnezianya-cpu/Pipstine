@@ -15,6 +15,7 @@ import {
   Layers,
   Percent,
   RefreshCw,
+  Repeat,
   RotateCcw,
   Ruler,
   Scale,
@@ -324,6 +325,7 @@ export function LotSizeCalculator() {
     useState<PositionCalculationInput | null>(null);
   const [result, setResult] = useState<PositionCalculationResult | null>(null);
   const [isDirtySinceCalc, setIsDirtySinceCalc] = useState(false);
+  const [isCalculating, setIsCalculating] = useState(false);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [useCrossPath, setUseCrossPath] = useState(false);
@@ -711,14 +713,19 @@ export function LotSizeCalculator() {
 
   const handleCalculate = (e: React.FormEvent) => {
     e.preventDefault();
-    const computed = calculatePositionSizing(input);
-    setResult(computed);
-    setLastCalcInput(input);
-    setIsDirtySinceCalc(false);
-    if (typeof window !== 'undefined') {
-      requestAnimationFrame(() => {
-        scrollIntoViewIfNeeded(resultsRef.current, 'start');
-      });
+    setIsCalculating(true);
+    try {
+      const computed = calculatePositionSizing(input);
+      setResult(computed);
+      setLastCalcInput(input);
+      setIsDirtySinceCalc(false);
+      if (typeof window !== 'undefined') {
+        requestAnimationFrame(() => {
+          scrollIntoViewIfNeeded(resultsRef.current, 'start');
+        });
+      }
+    } finally {
+      setIsCalculating(false);
     }
   };
 
@@ -1055,51 +1062,45 @@ export function LotSizeCalculator() {
           </div>
         </div>
 
-        {/* 6. Calculation Method Side-by-Side: Method A (Entry Price) vs Method B (Pips) */}
+        {/* 6. Single Switchable Calculation Method Section */}
         <div
-          role="group"
-          aria-label="Position sizing calculation methods"
-          className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-3 sm:gap-2.5 items-stretch"
+          data-testid={activeMethod === 'entry_price' ? 'method-entry-price' : 'method-pips'}
+          className="p-4 bg-[#17243A] border border-[#263750] rounded-xl space-y-4"
         >
-          {/* Left: Method A — Entry Price */}
-          <div
-            data-testid="method-entry-price"
-            onClick={() => handleMethodSelect('entry_price')}
-            className={`p-3.5 rounded-lg border transition-all space-y-3 cursor-pointer ${
-              activeMethod === 'entry_price'
-                ? 'bg-[#17243A] border-[#2475F5] ring-1 ring-[#2475F5]/30'
-                : 'bg-[#0E1729] border-[#263750] opacity-80 hover:opacity-100 hover:border-[#384C6B]'
-            }`}
-          >
-            <button
-              type="button"
-              aria-pressed={activeMethod === 'entry_price'}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleMethodSelect('entry_price');
-              }}
-              className={`w-full text-left text-xs font-bold tracking-tight flex items-center justify-between cursor-pointer ${
-                activeMethod === 'entry_price'
-                  ? 'text-[#75A8FF]'
-                  : 'text-[#9BAAC2]'
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <Crosshair className="h-3.5 w-3.5 text-[#2475F5]" />
-                <span>Method A: Entry Price</span>
-              </span>
-              {activeMethod === 'entry_price' && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#2475F5]" />
-              )}
-            </button>
+          {/* Header with Icon, Heading, and Explanation */}
+          <div className="flex items-start justify-between gap-3 border-b border-[#263750] pb-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                {activeMethod === 'entry_price' ? (
+                  <Crosshair className="h-4 w-4 text-[#2475F5] shrink-0" aria-hidden="true" />
+                ) : (
+                  <Ruler className="h-4 w-4 text-[#2475F5] shrink-0" aria-hidden="true" />
+                )}
+                <h3 className="text-sm font-bold text-[#F4F7FF] tracking-tight">
+                  {activeMethod === 'entry_price' ? 'Entry Price' : 'Pips'}
+                </h3>
+              </div>
+              <p className="text-[11px] text-[#9BAAC2] leading-relaxed">
+                {activeMethod === 'entry_price'
+                  ? 'Calculate using your entry, stop-loss and take-profit prices.'
+                  : 'Calculate using stop-loss and take-profit distances.'}
+              </p>
+            </div>
 
-            <div className="space-y-2.5">
+            <span className="px-2 py-0.5 bg-[#111C30] border border-[#263750] rounded text-[10px] font-mono font-semibold text-[#75A8FF] shrink-0">
+              {activeMethod === 'entry_price' ? 'Price Levels' : distanceMethodLabel}
+            </span>
+          </div>
+
+          {/* Active Method Fields (Only active method is displayed) */}
+          {activeMethod === 'entry_price' ? (
+            <div className="space-y-3">
               <div>
                 <label
                   htmlFor="entry-price"
-                  className="flex items-center gap-1 text-[11px] font-medium text-[#9BAAC2] mb-1"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-[#9BAAC2] mb-1"
                 >
-                  <Crosshair className="h-3 w-3 text-[#9BAAC2]" />
+                  <Crosshair className="h-3.5 w-3.5 text-[#9BAAC2]" />
                   <span>Entry Price</span>
                 </label>
                 <input
@@ -1108,14 +1109,8 @@ export function LotSizeCalculator() {
                   type="text"
                   inputMode="decimal"
                   value={input.entryPrice}
-                  onFocus={(e) => {
-                    handleMethodSelect('entry_price');
-                    scrollIntoViewIfNeeded(e.currentTarget, 'center');
-                  }}
-                  onChange={(e) => {
-                    handleMethodSelect('entry_price');
-                    updateField('entryPrice', e.target.value);
-                  }}
+                  onFocus={(e) => scrollIntoViewIfNeeded(e.currentTarget, 'center')}
+                  onChange={(e) => updateField('entryPrice', e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -1123,7 +1118,7 @@ export function LotSizeCalculator() {
                     }
                   }}
                   placeholder={placeholders.entry}
-                  className={`w-full h-10 px-3 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
+                  className={`w-full h-11 px-3.5 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
                     entryError ? 'border-[#E34B59]' : 'border-[#263750]'
                   }`}
                 />
@@ -1138,9 +1133,9 @@ export function LotSizeCalculator() {
               <div>
                 <label
                   htmlFor="stop-loss"
-                  className="flex items-center gap-1 text-[11px] font-medium text-[#9BAAC2] mb-1"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-[#9BAAC2] mb-1"
                 >
-                  <Shield className="h-3 w-3 text-[#E34B59]" />
+                  <Shield className="h-3.5 w-3.5 text-[#E34B59]" />
                   <span>Stop Loss</span>
                 </label>
                 <input
@@ -1149,14 +1144,8 @@ export function LotSizeCalculator() {
                   type="text"
                   inputMode="decimal"
                   value={input.stopLossPrice}
-                  onFocus={(e) => {
-                    handleMethodSelect('entry_price');
-                    scrollIntoViewIfNeeded(e.currentTarget, 'center');
-                  }}
-                  onChange={(e) => {
-                    handleMethodSelect('entry_price');
-                    updateField('stopLossPrice', e.target.value);
-                  }}
+                  onFocus={(e) => scrollIntoViewIfNeeded(e.currentTarget, 'center')}
+                  onChange={(e) => updateField('stopLossPrice', e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -1164,7 +1153,7 @@ export function LotSizeCalculator() {
                     }
                   }}
                   placeholder={placeholders.sl}
-                  className={`w-full h-10 px-3 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
+                  className={`w-full h-11 px-3.5 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
                     slError ? 'border-[#E34B59]' : 'border-[#263750]'
                   }`}
                 />
@@ -1179,9 +1168,9 @@ export function LotSizeCalculator() {
               <div>
                 <label
                   htmlFor="take-profit"
-                  className="flex items-center gap-1 text-[11px] font-medium text-[#9BAAC2] mb-1"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-[#9BAAC2] mb-1"
                 >
-                  <Target className="h-3 w-3 text-[#2475F5]" />
+                  <Target className="h-3.5 w-3.5 text-[#2475F5]" />
                   <span>Take Profit (Optional)</span>
                 </label>
                 <input
@@ -1190,14 +1179,8 @@ export function LotSizeCalculator() {
                   type="text"
                   inputMode="decimal"
                   value={input.takeProfitPrice ?? ''}
-                  onFocus={(e) => {
-                    handleMethodSelect('entry_price');
-                    scrollIntoViewIfNeeded(e.currentTarget, 'center');
-                  }}
-                  onChange={(e) => {
-                    handleMethodSelect('entry_price');
-                    updateField('takeProfitPrice', e.target.value);
-                  }}
+                  onFocus={(e) => scrollIntoViewIfNeeded(e.currentTarget, 'center')}
+                  onChange={(e) => updateField('takeProfitPrice', e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -1205,7 +1188,7 @@ export function LotSizeCalculator() {
                     }
                   }}
                   placeholder={placeholders.tp}
-                  className={`w-full h-10 px-3 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
+                  className={`w-full h-11 px-3.5 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
                     tpError ? 'border-[#E34B59]' : 'border-[#263750]'
                   }`}
                 />
@@ -1216,58 +1199,28 @@ export function LotSizeCalculator() {
                   </p>
                 )}
               </div>
+
+              {/* Bottom switch action: Switch to using Pips */}
+              <div className="pt-2 flex items-center justify-between border-t border-[#263750]">
+                <span className="text-[11px] text-[#687A96]">Prefer entering distance directly?</span>
+                <button
+                  type="button"
+                  onClick={() => handleMethodSelect('pips')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#111C30] hover:bg-[#1D2D46] border border-[#263750] hover:border-[#384C6B] text-xs font-semibold text-[#75A8FF] hover:text-[#F4F7FF] rounded-lg transition-colors cursor-pointer"
+                >
+                  <Repeat className="h-3.5 w-3.5 text-[#2475F5]" aria-hidden="true" />
+                  <span>Switch to using Pips</span>
+                </button>
+              </div>
             </div>
-          </div>
-
-          {/* Center Vertical / Horizontal OR Divider */}
-          <div
-            aria-hidden="true"
-            className="flex sm:flex-col items-center justify-center gap-2 py-0.5 sm:py-2"
-          >
-            <span className="flex-1 h-px sm:h-auto sm:w-px bg-[#263750]" />
-            <span className="text-[10px] font-bold tracking-wider text-[#9BAAC2] bg-[#17243A] px-2 py-1 rounded select-none border border-[#263750]">
-              OR
-            </span>
-            <span className="flex-1 h-px sm:h-auto sm:w-px bg-[#263750]" />
-          </div>
-
-          {/* Right: Method B — Pips / Points / Ticks */}
-          <div
-            data-testid="method-pips"
-            onClick={() => handleMethodSelect('pips')}
-            className={`p-3.5 rounded-lg border transition-all space-y-3 cursor-pointer flex flex-col justify-between ${
-              activeMethod === 'pips'
-                ? 'bg-[#17243A] border-[#2475F5] ring-1 ring-[#2475F5]/30'
-                : 'bg-[#0E1729] border-[#263750] opacity-80 hover:opacity-100 hover:border-[#384C6B]'
-            }`}
-          >
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                aria-pressed={activeMethod === 'pips'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleMethodSelect('pips');
-                }}
-                className={`w-full text-left text-xs font-bold tracking-tight flex items-center justify-between cursor-pointer ${
-                  activeMethod === 'pips' ? 'text-[#75A8FF]' : 'text-[#9BAAC2]'
-                }`}
-              >
-                <span className="flex items-center gap-1.5">
-                  <Ruler className="h-3.5 w-3.5 text-[#2475F5]" />
-                  <span>Method B: {distanceMethodLabel}</span>
-                </span>
-                {activeMethod === 'pips' && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#2475F5]" />
-                )}
-              </button>
-
+          ) : (
+            <div className="space-y-3">
               <div>
                 <label
                   htmlFor="sl-pips"
-                  className="flex items-center gap-1 text-[11px] font-medium text-[#9BAAC2] mb-1"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-[#9BAAC2] mb-1"
                 >
-                  <Ruler className="h-3 w-3 text-[#E34B59]" />
+                  <Ruler className="h-3.5 w-3.5 text-[#E34B59]" />
                   <span>Stop Loss ({distanceMethodLabel})</span>
                 </label>
                 <input
@@ -1276,14 +1229,8 @@ export function LotSizeCalculator() {
                   type="text"
                   inputMode="decimal"
                   value={input.stopLossPips ?? ''}
-                  onFocus={(e) => {
-                    handleMethodSelect('pips');
-                    scrollIntoViewIfNeeded(e.currentTarget, 'center');
-                  }}
-                  onChange={(e) => {
-                    handleMethodSelect('pips');
-                    updateField('stopLossPips', e.target.value);
-                  }}
+                  onFocus={(e) => scrollIntoViewIfNeeded(e.currentTarget, 'center')}
+                  onChange={(e) => updateField('stopLossPips', e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -1291,7 +1238,7 @@ export function LotSizeCalculator() {
                     }
                   }}
                   placeholder={distancePlaceholders.sl}
-                  className={`w-full h-10 px-3 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
+                  className={`w-full h-11 px-3.5 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
                     slPipsError ? 'border-[#E34B59]' : 'border-[#263750]'
                   }`}
                 />
@@ -1306,10 +1253,10 @@ export function LotSizeCalculator() {
               <div>
                 <label
                   htmlFor="tp-pips"
-                  className="flex items-center gap-1 text-[11px] font-medium text-[#9BAAC2] mb-1"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-[#9BAAC2] mb-1"
                 >
-                  <Target className="h-3 w-3 text-[#2475F5]" />
-                  <span>Take Profit ({distanceMethodLabel}, Optional)</span>
+                  <Target className="h-3.5 w-3.5 text-[#2475F5]" />
+                  <span>Take Profit ({distanceMethodLabel}) — Optional</span>
                 </label>
                 <input
                   ref={tpPipsRef}
@@ -1317,14 +1264,8 @@ export function LotSizeCalculator() {
                   type="text"
                   inputMode="decimal"
                   value={input.takeProfitPips ?? ''}
-                  onFocus={(e) => {
-                    handleMethodSelect('pips');
-                    scrollIntoViewIfNeeded(e.currentTarget, 'center');
-                  }}
-                  onChange={(e) => {
-                    handleMethodSelect('pips');
-                    updateField('takeProfitPips', e.target.value);
-                  }}
+                  onFocus={(e) => scrollIntoViewIfNeeded(e.currentTarget, 'center')}
+                  onChange={(e) => updateField('takeProfitPips', e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -1332,7 +1273,7 @@ export function LotSizeCalculator() {
                     }
                   }}
                   placeholder={distancePlaceholders.tp}
-                  className={`w-full h-10 px-3 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
+                  className={`w-full h-11 px-3.5 bg-[#080D18] border rounded-lg text-sm font-mono text-[#F4F7FF] placeholder:text-[#687A96] focus:outline-none focus:border-[#2475F5] transition-colors ${
                     tpPipsError ? 'border-[#E34B59]' : 'border-[#263750]'
                   }`}
                 />
@@ -1343,8 +1284,21 @@ export function LotSizeCalculator() {
                   </p>
                 )}
               </div>
+
+              {/* Bottom switch action: Switch to Entry Price */}
+              <div className="pt-2 flex items-center justify-between border-t border-[#263750]">
+                <span className="text-[11px] text-[#687A96]">Prefer entering price quotes?</span>
+                <button
+                  type="button"
+                  onClick={() => handleMethodSelect('entry_price')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#111C30] hover:bg-[#1D2D46] border border-[#263750] hover:border-[#384C6B] text-xs font-semibold text-[#75A8FF] hover:text-[#F4F7FF] rounded-lg transition-colors cursor-pointer"
+                >
+                  <Repeat className="h-3.5 w-3.5 text-[#2475F5]" aria-hidden="true" />
+                  <span>Switch to Entry Price</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* 9 & 10. Risk Mode & Amount */}
@@ -2154,10 +2108,20 @@ export function LotSizeCalculator() {
           <button
             ref={calcButtonRef}
             type="submit"
-            className="sm:col-span-2 h-12 sm:h-11 px-5 bg-[#2475F5] hover:bg-[#1E64D4] text-white text-sm font-bold rounded-lg shadow-[0_6px_20px_-6px_rgba(36,117,245,0.65)] transition-all cursor-pointer flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2475F5]"
+            disabled={isCalculating}
+            className="sm:col-span-2 h-12 sm:h-11 px-5 bg-[#2475F5] hover:bg-[#1E64D4] disabled:opacity-75 text-white text-sm font-bold rounded-lg shadow-[0_6px_20px_-6px_rgba(36,117,245,0.65)] transition-all cursor-pointer flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2475F5]"
           >
-            <Calculator className="h-4 w-4 text-white" aria-hidden="true" />
-            <span>Calculate Lot Size</span>
+            {isCalculating ? (
+              <>
+                <RefreshCw className="h-4 w-4 text-white animate-spin" aria-hidden="true" />
+                <span>Calculating...</span>
+              </>
+            ) : (
+              <>
+                <Calculator className="h-4 w-4 text-white" aria-hidden="true" />
+                <span>Calculate Lot Size</span>
+              </>
+            )}
           </button>
           <button
             type="button"
@@ -2186,7 +2150,7 @@ export function LotSizeCalculator() {
               Ready to Calculate
             </p>
             <p className="text-xs sm:text-sm text-[#9BAAC2] max-w-sm mx-auto leading-relaxed">
-              Verify your Account Balance, select an instrument, choose Method A or Method B, then click Calculate Lot Size.
+              Verify your Account Balance, select an instrument, configure Entry Price or Pips, then click Calculate Lot Size.
             </p>
           </div>
         ) : (
@@ -2194,8 +2158,12 @@ export function LotSizeCalculator() {
             <div className="space-y-5 print:hidden">
               {isDirtySinceCalc && (
                 <div className="px-3.5 py-2.5 bg-[#2475F5]/10 border border-[#2475F5]/40 rounded-lg text-xs text-[#75A8FF] flex items-center gap-2">
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  <span>Inputs changed. Click Calculate Lot Size to update results.</span>
+                  <RefreshCw className="h-3.5 w-3.5 text-[#2475F5] shrink-0" />
+                  <span>
+                    {lastCalcInput?.calculationMethod !== activeMethod
+                      ? `Switched to ${activeMethod === 'entry_price' ? 'Entry Price' : 'Pips'} mode. Results below belong to previous calculation.`
+                      : 'Inputs changed. Click Calculate Lot Size to update results.'}
+                  </span>
                 </div>
               )}
 
