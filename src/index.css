@@ -7,6 +7,11 @@
     color-scheme: dark;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --pipstine-bg: #080D18;
+    --pipstine-header-bg: rgba(8, 13, 24, 0.88);
+    --pipstine-control-bg: #060912;
+    --pipstine-control-hover: #131B2B;
+    --pipstine-popover-bg: #111C30;
+    --pipstine-chart-bg: #090F1C;
     --pipstine-surface-primary: #111C30;
     --pipstine-surface-secondary: #17243A;
     --pipstine-surface-elevated: #1D2D46;
@@ -16,28 +21,23 @@
     --pipstine-red-soft: #FF8290;
     --pipstine-text-main: #F4F7FF;
     --pipstine-text-secondary: #9BAAC2;
-    --pipstine-text-muted: #687A96;
-    --pipstine-border: #263750;
-    --pipstine-success: #22C58B;
-    --pipstine-warning: #E9B949;
-    --pipstine-error: #E34B59;
+    --pipstine-text-muted: #7486A2;
+    --pipstine-border: #25344E;
+    --pipstine-border-strong: #394D70;
+    --pipstine-accent-text: #75A8FF;
+    --pipstine-danger-text: #FF8290;
+    --pipstine-warning-text: #E9B949;
+    --pipstine-success-text: #22C58B;
+  }
+
+  html,
+  body {
+    background-color: var(--pipstine-bg);
+    background-image: none;
   }
 
   body {
-    background-color: #080D18;
-    /* Sophisticated Midnight Trading Atmosphere with subtle lighting and faint technical grid */
-    background-image:
-      radial-gradient(ellipse 80% 45% at 50% -5%, rgba(36, 117, 245, 0.15), transparent 70%),
-      radial-gradient(ellipse 100% 100% at 50% 50%, transparent 60%, rgba(3, 5, 10, 0.75) 100%),
-      linear-gradient(to right, rgba(38, 55, 80, 0.12) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(38, 55, 80, 0.12) 1px, transparent 1px);
-    background-size:
-      100% 100%,
-      100% 100%,
-      48px 48px,
-      48px 48px;
-    background-repeat: no-repeat, no-repeat, repeat, repeat;
-    color: #F4F7FF;
+    color: var(--pipstine-text-main);
     letter-spacing: 0.005em;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
@@ -60,6 +60,11 @@
   }
 }
 
+/* Ensure metric labels with backward-compatible text-slate-400 class honor adaptive background contrast */
+dt.pipstine-metric-label {
+  color: var(--pipstine-text-secondary);
+}
+
 /* Prevent auto-zooming on iOS Safari when focusing form inputs on small screens */
 @media (max-width: 639px) {
   input[type="text"],
@@ -72,6 +77,12 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Collapse unfilled AdSense units cleanly without leaving blank placeholder boxes */
+ins.adsbygoogle[data-ad-status="unfilled"],
+aside[data-testid^="ad-unit-"]:has(ins.adsbygoogle[data-ad-status="unfilled"]) {
+  display: none !important;
 }
 
 @media print {

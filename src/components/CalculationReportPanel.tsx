@@ -70,9 +70,9 @@ export function CalculationReportPanel({
   return (
     <>
       {/* Screen Report Actions & Collapsible Preview */}
-      <div className="pt-4 border-t border-[#263750] space-y-3 print:hidden">
+      <div className="pt-4 border-t border-[var(--pipstine-border)] space-y-3 print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#F4F7FF]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--pipstine-text-main)]">
             <FileText className="h-4 w-4 text-[#2475F5]" aria-hidden="true" />
             <span>Calculation Summary &amp; Audit Report</span>
           </div>
@@ -80,7 +80,7 @@ export function CalculationReportPanel({
           <button
             type="button"
             onClick={() => setShowFullReport((v) => !v)}
-            className="text-xs text-[#2475F5] hover:text-[#75A8FF] font-medium cursor-pointer"
+            className="text-xs text-[var(--pipstine-accent-text)] hover:underline font-medium cursor-pointer"
           >
             {showFullReport ? 'Hide summary' : 'Preview summary'}
           </button>
@@ -90,16 +90,16 @@ export function CalculationReportPanel({
           <button
             type="button"
             onClick={handleCopySummary}
-            className="h-11 sm:h-9 px-3 bg-[#17243A] hover:bg-[#1D2D46] border border-[#263750] rounded-lg text-xs font-semibold text-[#F4F7FF] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 sm:h-9 px-3 bg-[var(--pipstine-control-bg)] hover:bg-[var(--pipstine-control-hover)] border border-[var(--pipstine-border)] rounded-lg text-xs font-semibold text-[var(--pipstine-text-main)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-[#22C58B]" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5 text-[var(--pipstine-success-text)]" aria-hidden="true" />
                 <span>Copied</span>
               </>
             ) : (
               <>
-                <Copy className="h-3.5 w-3.5 text-[#9BAAC2]" aria-hidden="true" />
+                <Copy className="h-3.5 w-3.5 text-[var(--pipstine-text-secondary)]" aria-hidden="true" />
                 <span>Copy Calculation Summary</span>
               </>
             )}
@@ -108,7 +108,7 @@ export function CalculationReportPanel({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            className="h-11 sm:h-9 px-3 bg-[#17243A] hover:bg-[#1D2D46] border border-[#263750] rounded-lg text-xs font-semibold text-[#F4F7FF] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 sm:h-9 px-3 bg-[var(--pipstine-control-bg)] hover:bg-[var(--pipstine-control-hover)] border border-[var(--pipstine-border)] rounded-lg text-xs font-semibold text-[var(--pipstine-text-main)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <FileDown className="h-3.5 w-3.5 text-[#2475F5]" aria-hidden="true" />
             <span>Download PDF</span>
@@ -117,88 +117,88 @@ export function CalculationReportPanel({
           <button
             type="button"
             onClick={handlePrint}
-            className="h-11 sm:h-9 px-3 bg-[#17243A] hover:bg-[#1D2D46] border border-[#263750] rounded-lg text-xs font-semibold text-[#F4F7FF] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 sm:h-9 px-3 bg-[var(--pipstine-control-bg)] hover:bg-[var(--pipstine-control-hover)] border border-[var(--pipstine-border)] rounded-lg text-xs font-semibold text-[var(--pipstine-text-main)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Printer className="h-3.5 w-3.5 text-[#9BAAC2]" aria-hidden="true" />
+            <Printer className="h-3.5 w-3.5 text-[var(--pipstine-text-secondary)]" aria-hidden="true" />
             <span>Print Report</span>
           </button>
         </div>
 
         {showFullReport && (
-          <div className="p-3 sm:p-4 bg-[#080D18] border border-[#263750] rounded-lg space-y-3 text-xs overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#263750] pb-2">
-              <span className="font-bold text-[#F4F7FF]">
+          <div className="pt-3 border-t border-[var(--pipstine-border)] space-y-3 text-xs overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[var(--pipstine-border)] pb-2">
+              <span className="font-bold text-[var(--pipstine-text-main)]">
                 Position Sizing Summary
               </span>
-              <span className="font-mono text-[11px] text-[#9BAAC2]">
+              <span className="font-mono text-[11px] text-[var(--pipstine-text-secondary)]">
                 {report.generatedAt.slice(0, 19).replace('T', ' ')} UTC
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
               <div className="flex justify-between gap-2 min-w-0">
-                <span className="text-[#9BAAC2] shrink-0">Account Balance:</span>
-                <span className="font-mono text-[#F4F7FF] text-right truncate">{s.accountBalance}</span>
+                <span className="text-[var(--pipstine-text-secondary)] shrink-0">Account Balance:</span>
+                <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">{s.accountBalance}</span>
               </div>
               <div className="flex justify-between gap-2 min-w-0">
-                <span className="text-[#9BAAC2] shrink-0">Instrument:</span>
-                <span className="font-mono text-[#F4F7FF] text-right truncate">{s.instrument}</span>
+                <span className="text-[var(--pipstine-text-secondary)] shrink-0">Instrument:</span>
+                <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">{s.instrument}</span>
               </div>
               <div className="flex justify-between gap-2 min-w-0">
-                <span className="text-[#9BAAC2] shrink-0">Direction:</span>
-                <span className="font-mono text-[#F4F7FF] text-right truncate">
+                <span className="text-[var(--pipstine-text-secondary)] shrink-0">Direction:</span>
+                <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">
                   {s.direction}
                 </span>
               </div>
               {s.entryPrice.startsWith('Not used') ? (
                 <div className="flex justify-between gap-2 min-w-0">
-                  <span className="text-[#9BAAC2] shrink-0">Stop-Loss Distance Input:</span>
-                  <span className="font-mono text-[#F4F7FF] text-right truncate">
+                  <span className="text-[var(--pipstine-text-secondary)] shrink-0">Stop-Loss Distance Input:</span>
+                  <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">
                     {s.stopLossPrice}
                   </span>
                 </div>
               ) : (
                 <div className="flex justify-between gap-2 min-w-0">
-                  <span className="text-[#9BAAC2] shrink-0">Entry / Stop-Loss:</span>
-                  <span className="font-mono text-[#F4F7FF] text-right truncate">
+                  <span className="text-[var(--pipstine-text-secondary)] shrink-0">Entry / Stop-Loss:</span>
+                  <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">
                     {s.entryPrice} / {s.stopLossPrice}
                   </span>
                 </div>
               )}
               {s.takeProfitPrice !== 'Not provided' && s.takeProfitPrice !== 'Not set' && (
                 <div className="flex justify-between gap-2 min-w-0">
-                  <span className="text-[#9BAAC2] shrink-0">Take-Profit:</span>
-                  <span className="font-mono text-[#F4F7FF] text-right truncate">{s.takeProfitPrice}</span>
+                  <span className="text-[var(--pipstine-text-secondary)] shrink-0">Take-Profit:</span>
+                  <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">{s.takeProfitPrice}</span>
                 </div>
               )}
               <div className="flex justify-between gap-2 min-w-0">
-                <span className="text-[#9BAAC2] shrink-0">Requested Risk:</span>
-                <span className="font-mono text-[#F4F7FF] text-right truncate">
+                <span className="text-[var(--pipstine-text-secondary)] shrink-0">Requested Risk:</span>
+                <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">
                   {s.plannedRiskPercent} ({s.plannedMonetaryRisk})
                 </span>
               </div>
               <div className="flex justify-between gap-2 min-w-0">
-                <span className="text-[#9BAAC2] shrink-0">Position Size:</span>
-                <span className="font-mono text-[#2475F5] font-bold text-right truncate">
+                <span className="text-[var(--pipstine-text-secondary)] shrink-0">Position Size:</span>
+                <span className="font-mono text-[var(--pipstine-accent-text)] font-bold text-right truncate">
                   {s.calculatedPositionSize}
                 </span>
               </div>
               <div className="flex justify-between gap-2 min-w-0">
-                <span className="text-[#9BAAC2] shrink-0">Actual Risk (Rounded):</span>
-                <span className="font-mono text-[#F4F7FF] text-right truncate">
+                <span className="text-[var(--pipstine-text-secondary)] shrink-0">Actual Risk (Rounded):</span>
+                <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">
                   {s.actualMonetaryRisk} ({s.actualRiskPercent})
                 </span>
               </div>
               <div className="flex justify-between gap-2 min-w-0">
-                <span className="text-[#9BAAC2] shrink-0">Risk-to-Reward:</span>
-                <span className="font-mono text-[#F4F7FF] text-right truncate">{s.riskRewardRatio}</span>
+                <span className="text-[var(--pipstine-text-secondary)] shrink-0">Risk-to-Reward:</span>
+                <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">{s.riskRewardRatio}</span>
               </div>
               {result.output &&
                 result.output.conversionRateUsed.fromCurrency !==
                   result.output.conversionRateUsed.toCurrency && (
                   <div className="flex justify-between gap-2 min-w-0">
-                    <span className="text-[#9BAAC2] shrink-0">Conversion Rate:</span>
-                    <span className="font-mono text-[#F4F7FF] text-right truncate">
+                    <span className="text-[var(--pipstine-text-secondary)] shrink-0">Conversion Rate:</span>
+                    <span className="font-mono text-[var(--pipstine-text-main)] text-right truncate">
                       {t.currencyConversionRate}
                     </span>
                   </div>
@@ -206,7 +206,7 @@ export function CalculationReportPanel({
             </div>
 
             {t.warningsAndLimitations.length > 0 && (
-              <div className="pt-2 border-t border-[#263750] text-[11px] text-[#E9B949]">
+              <div className="pt-2 border-t border-[var(--pipstine-border)] text-[11px] text-[var(--pipstine-warning-text)]">
                 <span className="font-semibold">Notes: </span>
                 {t.warningsAndLimitations.join(' | ')}
               </div>

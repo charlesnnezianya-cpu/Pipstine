@@ -49,18 +49,18 @@ export function TradeVisualizer({
     : null;
 
   return (
-    <div className="bg-[#0D1525] border border-[#263750] rounded-xl p-3.5 sm:p-4 space-y-3">
+    <div className="pt-4 border-t border-[var(--pipstine-border)] space-y-3">
       {/* Header with Direction Badge */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-[#F4F7FF] tracking-tight">
+          <span className="text-xs font-semibold text-[var(--pipstine-text-main)] tracking-tight">
             Trade Setup Preview
           </span>
           <span
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
               isBuy
-                ? 'bg-[#2475F5]/20 text-[#75A8FF] border border-[#2475F5]/40'
-                : 'bg-[#E34B59]/20 text-[#FF8290] border border-[#E34B59]/40'
+                ? 'bg-[#2475F5]/15 text-[var(--pipstine-accent-text)] border border-[#2475F5]/40'
+                : 'bg-[#E34B59]/15 text-[var(--pipstine-danger-text)] border border-[#E34B59]/40'
             }`}
           >
             {isBuy ? (
@@ -77,13 +77,13 @@ export function TradeVisualizer({
           </span>
         </div>
 
-        <div className="text-[11px] font-mono text-[#9BAAC2]">
+        <div className="text-[11px] font-mono text-[var(--pipstine-text-secondary)]">
           {out.recommendedLots} lots
         </div>
       </div>
 
       {/* Candlestick & Price Level Diagram */}
-      <div className="relative w-full h-44 sm:h-48 bg-[#090F1C] border border-[#1A263A] rounded-lg overflow-hidden select-none">
+      <div className="relative w-full h-44 sm:h-48 bg-[var(--pipstine-chart-bg)] border border-[var(--pipstine-border)] rounded-lg overflow-hidden select-none">
         <svg
           viewBox="0 0 400 160"
           preserveAspectRatio="none"
@@ -268,39 +268,39 @@ export function TradeVisualizer({
       </div>
 
       {/* Metrics Summary Strip Underneath */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] font-mono">
-        <div className="p-2 bg-[#111C30] border border-[#1E2D46] rounded-md min-w-0">
-          <div className="text-[#9BAAC2] flex items-center gap-1">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[var(--pipstine-border)] text-[11px] font-mono">
+        <div className="min-w-0">
+          <div className="text-[var(--pipstine-text-secondary)] flex items-center gap-1">
             <Shield className="h-3 w-3 text-[#E34B59]" />
             <span>Risk</span>
           </div>
-          <div className="font-bold text-[#F4F7FF] mt-0.5 truncate">
+          <div className="font-bold text-[var(--pipstine-text-main)] mt-0.5 truncate">
             {currencySymbol}{out.actualMonetaryRisk} ({out.actualRiskPercent}%)
           </div>
         </div>
 
-        <div className="p-2 bg-[#111C30] border border-[#1E2D46] rounded-md min-w-0">
-          <div className="text-[#9BAAC2] flex items-center gap-1">
+        <div className="min-w-0">
+          <div className="text-[var(--pipstine-text-secondary)] flex items-center gap-1">
             <Target className="h-3 w-3 text-[#2475F5]" />
             <span>Est. Profit</span>
           </div>
-          <div className="font-bold text-[#75A8FF] mt-0.5 truncate">
+          <div className="font-bold text-[var(--pipstine-accent-text)] mt-0.5 truncate">
             {out.estimatedProfitAtTakeProfit
               ? `+${currencySymbol}${out.estimatedProfitAtTakeProfit}`
               : '—'}
           </div>
         </div>
 
-        <div className="p-2 bg-[#111C30] border border-[#1E2D46] rounded-md min-w-0">
-          <div className="text-[#9BAAC2]">R:R Ratio</div>
-          <div className="font-bold text-[#F4F7FF] mt-0.5 truncate">
+        <div className="min-w-0">
+          <div className="text-[var(--pipstine-text-secondary)]">R:R Ratio</div>
+          <div className="font-bold text-[var(--pipstine-text-main)] mt-0.5 truncate">
             {out.riskRewardRatio ? `1 : ${out.riskRewardRatio}` : '—'}
           </div>
         </div>
 
-        <div className="p-2 bg-[#111C30] border border-[#1E2D46] rounded-md min-w-0">
-          <div className="text-[#9BAAC2]">Position Size</div>
-          <div className="font-bold text-[#2475F5] mt-0.5 truncate">
+        <div className="min-w-0">
+          <div className="text-[var(--pipstine-text-secondary)]">Position Size</div>
+          <div className="font-bold text-[var(--pipstine-accent-text)] mt-0.5 truncate">
             {out.recommendedLots} lots
           </div>
         </div>

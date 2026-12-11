@@ -1,17 +1,73 @@
-import { Component, ErrorInfo, ReactNode, useState } from 'react';
+import { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
 import {
-  Calculator,
   CircleHelp,
   Info,
   Scale,
   Shield,
   X,
 } from 'lucide-react';
+import { BackgroundColorPicker } from './components/BackgroundColorPicker.tsx';
+import { ConsentBanner } from './components/ConsentBanner.tsx';
 import { LotSizeCalculator } from './components/LotSizeCalculator.tsx';
 import { PipstineLogo } from './components/PipstineLogo.tsx';
+import {
+  AboutPage,
+  AppRoute,
+  CalculatorEditorialGuide,
+  ContactPage,
+  PrivacyPolicyPage,
+  TermsPage,
+  TradingGuidePage,
+} from './components/PublisherPages.tsx';
+import {
+  AdaptiveThemeTokens,
+  applyBackgroundThemeToDocument,
+  DEFAULT_BACKGROUND_COLOR,
+  loadSavedBackgroundColor,
+  saveBackgroundColor,
+} from './utils/colorTheme.ts';
+import {
+  loadConsentState,
+  PrivacyConsentState,
+} from './utils/consent.ts';
 
 export const APP_VERSION = 'v1.2.0-fintech.1';
 export const BUILD_IDENTIFIER = 'PIPSTINE-20261210-PRO.2';
+
+function parseRouteFromPath(pathname: string): AppRoute {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  switch (clean) {
+    case '/guide':
+      return '/guide';
+    case '/about':
+      return '/about';
+    case '/privacy':
+      return '/privacy';
+    case '/terms':
+      return '/terms';
+    case '/contact':
+      return '/contact';
+    default:
+      return '/';
+  }
+}
+
+function getDocumentTitleForRoute(route: AppRoute): string {
+  switch (route) {
+    case '/guide':
+      return 'Risk & Position Sizing Guide — Pipstine';
+    case '/about':
+      return 'About Pipstine — Methodology & Transparency';
+    case '/privacy':
+      return 'Privacy Policy & Cookie Disclosures — Pipstine';
+    case '/terms':
+      return 'Terms of Use & Risk Disclaimer — Pipstine';
+    case '/contact':
+      return 'Contact — Pipstine';
+    default:
+      return 'Pipstine — Multi-Asset Position Sizing & Risk Calculator';
+  }
+}
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -34,11 +90,11 @@ class CalculatorErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="p-6 bg-[#111C30] border border-[#E34B59]/60 rounded-xl space-y-3 shadow-xl">
-          <h2 className="text-base font-semibold text-[#F4F7FF]">
+        <div className="py-6 border-t border-b border-[#E34B59]/60 space-y-3">
+          <h2 className="text-base font-semibold text-[var(--pipstine-text-main)]">
             Calculation View Encountered an Unexpected Error
           </h2>
-          <p className="text-sm text-[#9BAAC2]">
+          <p className="text-sm text-[var(--pipstine-text-secondary)]">
             No calculation output was produced. Reset the calculator state to continue safely.
           </p>
           <button
@@ -56,73 +112,276 @@ class CalculatorErrorBoundary extends Component<
 }
 
 export default function App() {
+  const [route, setRoute] = useState<AppRoute>(() =>
+    typeof window !== 'undefined'
+      ? parseRouteFromPath(window.location.pathname)
+      : '/'
+  );
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showConsentModal, setShowConsentModal] = useState(false);
+  const [consentState, setConsentState] = useState<PrivacyConsentState>(() =>
+    loadConsentState()
+  );
+  const [bgColorHex, setBgColorHex] = useState<string>(() =>
+    loadSavedBackgroundColor()
+  );
+  const [themeTokens, setThemeTokens] = useState<AdaptiveThemeTokens>(() =>
+    applyBackgroundThemeToDocument(loadSavedBackgroundColor())
+  );
+
+  const helpBtnRef = useRef<HTMLButtonElement>(null);
+  const closeModalBtnRef = useRef<HTMLButtonElement>(null);
+
+  const navigate = (nextRoute: AppRoute) => {
+    setRoute(nextRoute);
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname !== nextRoute) {
+        window.history.pushState({ route: nextRoute }, '', nextRoute);
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  };
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = getDocumentTitleForRoute(route);
+    }
+  }, [route]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseRouteFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const handleBackgroundColorChange = (nextColor: string) => {
+    const normalized = saveBackgroundColor(nextColor);
+    const tokens = applyBackgroundThemeToDocument(normalized);
+    setBgColorHex(normalized);
+    setThemeTokens(tokens);
+  };
+
+  const handleBackgroundColorReset = () => {
+    handleBackgroundColorChange(DEFAULT_BACKGROUND_COLOR);
+  };
+
+  useEffect(() => {
+    const tokens = applyBackgroundThemeToDocument(bgColorHex);
+    setThemeTokens(tokens);
+  }, [bgColorHex]);
+
+  useEffect(() => {
+    if (!showHelpModal) return;
+    const rafId = requestAnimationFrame(() =>
+      closeModalBtnRef.current?.focus({ preventScroll: true })
+    );
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowHelpModal(false);
+        requestAnimationFrame(() =>
+          helpBtnRef.current?.focus({ preventScroll: true })
+        );
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      cancelAnimationFrame(rafId);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showHelpModal]);
+
+  const closeHelpModal = () => {
+    setShowHelpModal(false);
+    requestAnimationFrame(() =>
+      helpBtnRef.current?.focus({ preventScroll: true })
+    );
+  };
+
+  const navItems: Array<{ label: string; route: AppRoute }> = [
+    { label: 'Calculator', route: '/' },
+    { label: 'Risk Guide', route: '/guide' },
+    { label: 'About', route: '/about' },
+    { label: 'Privacy', route: '/privacy' },
+  ];
 
   return (
-    <div className="min-h-screen bg-[#080D18] text-[#F4F7FF] flex flex-col print:bg-white print:text-slate-900">
+    <div className="min-h-screen text-[var(--pipstine-text-main)] flex flex-col print:bg-white print:text-slate-900">
       {/* HEADER */}
-      <header className="border-b border-[#263750] bg-[#080D18]/90 backdrop-blur-md sticky top-0 z-30 print:hidden">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 shrink-0">
+      <header className="border-b border-[var(--pipstine-border)] bg-[var(--pipstine-header-bg)] backdrop-blur-md sticky top-0 z-30 print:hidden">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('/');
+            }}
+            className="flex items-center gap-3 shrink-0 cursor-pointer"
+          >
             <PipstineLogo className="w-8 h-8 shrink-0" />
             <div className="flex flex-col">
-              <span className="text-lg font-bold tracking-tight text-[#F4F7FF] leading-none">
+              <span className="text-lg font-bold tracking-tight text-[var(--pipstine-text-main)] leading-none">
                 Pipstine
               </span>
-              <span className="text-[10px] font-medium tracking-wide text-[#9BAAC2] mt-0.5 hidden sm:inline">
+              <span className="text-[10px] font-medium tracking-wide text-[var(--pipstine-text-secondary)] mt-0.5 hidden sm:inline">
                 Precision in Every Position.
               </span>
             </div>
-          </div>
+          </a>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#111C30] border border-[#263750] text-xs font-medium text-[#75A8FF]">
-              <Calculator className="h-3.5 w-3.5 text-[#2475F5]" aria-hidden="true" />
-              <span>Position Sizing Terminal</span>
-            </div>
+          <nav
+            aria-label="Primary site navigation"
+            className="hidden md:flex items-center gap-6 text-xs font-medium text-[var(--pipstine-text-secondary)]"
+          >
+            {navItems.map((item) => {
+              const active = route === item.route;
+              return (
+                <a
+                  key={item.route}
+                  href={item.route}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate(item.route);
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-[var(--pipstine-text-main)] ${
+                    active
+                      ? 'text-[var(--pipstine-accent-text)] font-semibold'
+                      : ''
+                  }`}
+                >
+                  {item.label}
+                </a>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <BackgroundColorPicker
+              colorHex={bgColorHex}
+              tokens={themeTokens}
+              onChange={handleBackgroundColorChange}
+              onReset={handleBackgroundColorReset}
+            />
 
             <button
+              ref={helpBtnRef}
               type="button"
               onClick={() => setShowHelpModal(true)}
               aria-label="View trading guide & calculation rules"
-              className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#111C30] hover:bg-[#17243A] border border-[#263750] rounded-lg text-xs font-medium text-[#9BAAC2] hover:text-[#F4F7FF] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3 bg-[var(--pipstine-control-bg)] hover:bg-[var(--pipstine-control-hover)] border border-[var(--pipstine-border)] rounded-lg text-xs font-medium text-[var(--pipstine-text-secondary)] hover:text-[var(--pipstine-text-main)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <CircleHelp className="h-4 w-4 text-[#75A8FF]" aria-hidden="true" />
+              <CircleHelp className="h-4 w-4 text-[var(--pipstine-accent-text)]" aria-hidden="true" />
               <span className="hidden sm:inline">Help &amp; Guide</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* MAIN CALCULATOR VIEW */}
+      {/* MAIN CONTENT */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 print:p-0 print:max-w-none print:space-y-0">
-        <div className="space-y-1.5 print:hidden">
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F4F7FF]">
-              Position Sizing &amp; Risk Calculator
-            </h1>
-          </div>
-          <p className="text-xs sm:text-sm text-[#9BAAC2] leading-relaxed max-w-3xl">
-            Deterministic, decimal-safe position sizing and risk verification across Forex, Metals, Indices, Energy, and Commodities.
-          </p>
-        </div>
+        {route === '/' && (
+          <>
+            <div className="space-y-1.5 print:hidden">
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--pipstine-text-main)]">
+                  Position Sizing &amp; Risk Calculator
+                </h1>
+              </div>
+              <p className="text-xs sm:text-sm text-[var(--pipstine-text-secondary)] leading-relaxed max-w-3xl">
+                Deterministic, decimal-safe position sizing and risk verification across Forex, Metals, Indices, Energy, and Commodities.
+              </p>
+            </div>
 
-        <CalculatorErrorBoundary>
-          <LotSizeCalculator />
-        </CalculatorErrorBoundary>
+            <CalculatorErrorBoundary>
+              <LotSizeCalculator />
+            </CalculatorErrorBoundary>
+
+            <CalculatorEditorialGuide
+              consentState={consentState}
+              onNavigate={navigate}
+            />
+          </>
+        )}
+
+        {route === '/guide' && (
+          <TradingGuidePage consentState={consentState} onNavigate={navigate} />
+        )}
+
+        {route === '/about' && <AboutPage onNavigate={navigate} />}
+
+        {route === '/privacy' && (
+          <PrivacyPolicyPage
+            consentState={consentState}
+            onOpenConsentModal={() => setShowConsentModal(true)}
+            onNavigate={navigate}
+          />
+        )}
+
+        {route === '/terms' && <TermsPage onNavigate={navigate} />}
+
+        {route === '/contact' && <ContactPage onNavigate={navigate} />}
       </main>
 
+      <ConsentBanner
+        consentState={consentState}
+        onConsentChange={setConsentState}
+        modalOpen={showConsentModal}
+        onOpenModal={() => setShowConsentModal(true)}
+        onCloseModal={() => setShowConsentModal(false)}
+        onNavigatePrivacy={() => navigate('/privacy')}
+      />
+
       {/* FOOTER */}
-      <footer className="border-t border-[#263750] py-4 bg-[#080D18] print:hidden">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#687A96]">
-          <div className="flex items-center gap-2">
-            <span className="text-[#9BAAC2]">Pipstine {APP_VERSION}</span>
-            <span>·</span>
-            <span>Precision in Every Position.</span>
+      <footer className="border-t border-[var(--pipstine-border)] py-5 print:hidden">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-3 text-[11px] text-[var(--pipstine-text-muted)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-[var(--pipstine-text-secondary)] font-medium">
+                Pipstine {APP_VERSION}
+              </span>
+              <span>·</span>
+              <span>Precision in Every Position.</span>
+            </div>
+
+            <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              {(
+                [
+                  { label: 'Calculator', route: '/' },
+                  { label: 'Risk Guide', route: '/guide' },
+                  { label: 'About', route: '/about' },
+                  { label: 'Privacy Policy', route: '/privacy' },
+                  { label: 'Terms & Disclaimer', route: '/terms' },
+                  { label: 'Contact', route: '/contact' },
+                ] as const
+              ).map((link) => (
+                <a
+                  key={link.route}
+                  href={link.route}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate(link.route);
+                  }}
+                  className="text-[var(--pipstine-text-secondary)] hover:text-[var(--pipstine-text-main)] hover:underline whitespace-nowrap"
+                >
+                  {link.label}
+                </a>
+              ))}
+              <button
+                type="button"
+                data-testid="footer-privacy-settings-btn"
+                onClick={() => setShowConsentModal(true)}
+                className="text-[var(--pipstine-accent-text)] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Privacy &amp; Cookie Settings
+              </button>
+            </nav>
           </div>
-          <span className="text-[#9BAAC2]">
-            Strict downward volume rounding. Verify live market conditions and broker contract sizes before execution.
-          </span>
+
+          <p className="text-[var(--pipstine-text-secondary)] leading-relaxed">
+            Educational tool only — not investment advice. Strict downward volume rounding applies; verify live market conditions and broker contract specifications before execution.
+          </p>
         </div>
       </footer>
 
@@ -132,39 +391,43 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="help-modal-title"
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeHelpModal();
+          }}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
-          <div className="bg-[#111C30] border border-[#263750] rounded-xl max-w-xl w-full p-5 sm:p-6 space-y-4 shadow-2xl">
-            <div className="flex items-start justify-between gap-3 border-b border-[#263750] pb-3">
+          <div className="bg-[var(--pipstine-popover-bg)] border border-[var(--pipstine-border-strong)] rounded-xl max-w-xl w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--pipstine-border)] pb-3">
               <div className="flex items-center gap-2">
                 <Info className="h-5 w-5 text-[#2475F5]" aria-hidden="true" />
-                <h2 id="help-modal-title" className="text-base font-bold text-[#F4F7FF]">
+                <h2 id="help-modal-title" className="text-base font-bold text-[var(--pipstine-text-main)]">
                   Pipstine Calculation Intelligence &amp; Standards
                 </h2>
               </div>
               <button
+                ref={closeModalBtnRef}
                 type="button"
-                onClick={() => setShowHelpModal(false)}
+                onClick={closeHelpModal}
                 aria-label="Close dialog"
-                className="p-1 rounded-md text-[#9BAAC2] hover:text-white hover:bg-[#17243A] transition-colors cursor-pointer"
+                className="p-1 rounded-md text-[var(--pipstine-text-secondary)] hover:text-[var(--pipstine-text-main)] hover:bg-[var(--pipstine-control-hover)] transition-colors cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="space-y-3.5 text-xs text-[#9BAAC2] leading-relaxed">
-              <div className="p-3 bg-[#080D18] border border-[#263750] rounded-lg space-y-1">
-                <div className="flex items-center gap-1.5 font-semibold text-[#F4F7FF]">
+            <div className="space-y-3.5 text-xs text-[var(--pipstine-text-secondary)] leading-relaxed">
+              <div className="py-2.5 border-b border-[var(--pipstine-border)] space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold text-[var(--pipstine-text-main)]">
                   <Scale className="h-3.5 w-3.5 text-[#2475F5]" />
                   <span>Position Sizing Formula</span>
                 </div>
-                <div className="font-mono text-[#75A8FF] text-[11px]">
+                <div className="font-mono text-[var(--pipstine-accent-text)] text-[11px]">
                   Position Size (Lots) = Risk Budget ÷ (Stop-Loss Distance × Value Per Unit × Conversion Rate)
                 </div>
               </div>
 
               <div className="space-y-2">
-                <h3 className="font-semibold text-[#F4F7FF] flex items-center gap-1.5">
+                <h3 className="font-semibold text-[var(--pipstine-text-main)] flex items-center gap-1.5">
                   <Shield className="h-3.5 w-3.5 text-[#2475F5]" />
                   <span>Strict Downward Volume Rounding</span>
                 </h3>
@@ -174,7 +437,7 @@ export default function App() {
               </div>
 
               <div className="space-y-2">
-                <h3 className="font-semibold text-[#F4F7FF]">
+                <h3 className="font-semibold text-[var(--pipstine-text-main)]">
                   Permanent BUY &amp; SELL Identity
                 </h3>
                 <p>
@@ -183,19 +446,19 @@ export default function App() {
               </div>
 
               <div className="space-y-2">
-                <h3 className="font-semibold text-[#F4F7FF]">
+                <h3 className="font-semibold text-[var(--pipstine-text-main)]">
                   Two Flexible Calculation Methods
                 </h3>
                 <p>
-                  Choose between <span className="text-[#F4F7FF] font-medium">Method A (Entry Price &amp; Stop Loss)</span> or <span className="text-[#F4F7FF] font-medium">Method B (Pips / Points / Ticks distance)</span>. Both methods produce mathematically identical risk outcomes without forcing redundant data entry.
+                  Choose between <span className="text-[var(--pipstine-text-main)] font-medium">Entry Price &amp; Stop Loss</span> or <span className="text-[var(--pipstine-text-main)] font-medium">Pips / Points / Ticks distance</span>. Both methods produce mathematically identical risk outcomes without forcing redundant data entry.
                 </p>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[#263750] flex justify-end">
+            <div className="pt-2 border-t border-[var(--pipstine-border)] flex justify-end">
               <button
                 type="button"
-                onClick={() => setShowHelpModal(false)}
+                onClick={closeHelpModal}
                 className="h-9 px-4 bg-[#2475F5] hover:bg-[#1E64D4] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
               >
                 Got It
@@ -207,3 +470,4 @@ export default function App() {
     </div>
   );
 }
+

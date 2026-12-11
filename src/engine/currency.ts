@@ -45,10 +45,15 @@ function matchDirectOrInverse(
   const stale =
     record.sourceMode !== 'identity' &&
     record.sourceMode !== 'derived_from_entry' &&
-    isRateTimestampStale(record.timestamp, nowIso);
+    (Boolean(record.isStale) || isRateTimestampStale(record.timestamp, nowIso));
 
   if (rFrom === from && rTo === to) {
-    return { ...record, rate: record.rate.trim(), isStale: stale };
+    return {
+      ...record,
+      rate: record.rate.trim(),
+      isStale: stale,
+      freshnessStatus: stale ? 'stale' : record.freshnessStatus,
+    };
   }
 
   if (rFrom === to && rTo === from) {
@@ -60,6 +65,8 @@ function matchDirectOrInverse(
       sourceMode: record.sourceMode,
       timestamp: record.timestamp,
       isStale: stale,
+      freshnessStatus: stale ? 'stale' : record.freshnessStatus,
+      providerDate: record.providerDate,
     };
   }
 
@@ -177,11 +184,12 @@ export function resolveConversionRate(
         const firstStale =
           first.sourceMode !== 'identity' &&
           first.sourceMode !== 'derived_from_entry' &&
-          isRateTimestampStale(first.timestamp, params.nowIso);
+          (Boolean(first.isStale) || isRateTimestampStale(first.timestamp, params.nowIso));
         const secondStale =
           second.sourceMode !== 'identity' &&
           second.sourceMode !== 'derived_from_entry' &&
-          isRateTimestampStale(second.timestamp, params.nowIso);
+          (Boolean(second.isStale) || isRateTimestampStale(second.timestamp, params.nowIso));
+        const combinedStale = firstStale || secondStale;
 
         const secondProviderLabel =
           f2 === to && t2 === mid
@@ -197,7 +205,8 @@ export function resolveConversionRate(
             sourceMode: 'cross_path',
             timestamp: oldestTimestamp,
             path: [from, mid, to],
-            isStale: firstStale || secondStale,
+            isStale: combinedStale,
+            freshnessStatus: combinedStale ? 'stale' : undefined,
           },
           missingPair: null,
         };

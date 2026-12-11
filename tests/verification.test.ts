@@ -11,6 +11,37 @@ import {
   formatReportAsPlainText,
 } from '../src/report/reportBuilder.ts';
 import { INSTRUMENT_REGISTRY } from '../src/registry/instruments.ts';
+import {
+  clearFxRateCache,
+  FX_CACHE_TTL_MS,
+  FX_STALE_FALLBACK_MAX_MS,
+  getDelayedFxRateCached,
+} from '../src/services/fxRateService.ts';
+import {
+  classifyFreshnessFromAge,
+  clearMarketDataCache,
+  getInstrumentMarketQuote,
+  getMarketFxRate,
+  MARKET_CACHE_TTL_MS,
+  MARKET_STALE_FALLBACK_MAX_MS,
+} from '../src/services/marketDataService.ts';
+import { validatePositionCalculation } from '../src/engine/validator.ts';
+import {
+  buildAdsTxtLine,
+  parseAdSenseConfig,
+  resolveAdSlotId,
+} from '../src/config/adsense.ts';
+import {
+  createDefaultConsentState,
+  toGoogleConsentPayload,
+} from '../src/utils/consent.ts';
+import {
+  computeAdaptiveThemeTokens,
+  DEFAULT_BACKGROUND_COLOR,
+  getContrastRatio,
+  hexToRgb,
+  parseAnyColorToHex,
+} from '../src/utils/colorTheme.ts';
 
 const NOW_ISO = '2026-12-06T12:00:00.000Z';
 
@@ -52,7 +83,7 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
   describe('Registry Completeness & Honest Verification Status', () => {
     it('populates authoritative contract, tick, point, pip, volume, and profitCurrency fields and never marks unverified specs as verified', async () => {
       const DecimalModule = (await import('decimal.js')).default;
-      expect(INSTRUMENT_REGISTRY.length).toBe(32);
+      expect(INSTRUMENT_REGISTRY.length).toBe(44);
 
       let profileCount = 0;
       for (const inst of INSTRUMENT_REGISTRY) {
@@ -104,14 +135,14 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
         }
       }
 
-      expect(profileCount).toBe(93);
+      expect(profileCount).toBe(129);
     });
   });
 
   // -------------------------------------------------------------------------
-  // 2. COMPLETE COVERAGE OF EVERY FOREX PAIR (19 PAIRS)
+  // 2. COMPLETE COVERAGE OF EVERY FOREX PAIR (31 PAIRS: ALL 28 G8 + 3 NGN)
   // -------------------------------------------------------------------------
-  describe('All 19 Forex Pairs — Independent Calculations', () => {
+  describe('All 31 Forex Pairs — Independent Calculations', () => {
     const forexCases: Array<{
       id: string;
       accountCurrency: string;
@@ -132,6 +163,7 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
       { id: 'USD/JPY', accountCurrency: 'USD', entry: '150.000', sl: '149.500', expectedLots: '0.30', expectedRisk: '100.00', expectedSlPips: '50.0' },
       { id: 'USD/CHF', accountCurrency: 'USD', entry: '0.88000', sl: '0.87560', expectedLots: '0.20', expectedRisk: '100.00', expectedSlPips: '44.0' },
       { id: 'USD/CAD', accountCurrency: 'USD', entry: '1.40000', sl: '1.39650', expectedLots: '0.40', expectedRisk: '100.00', expectedSlPips: '35.0' },
+      { id: 'USD/NGN', accountCurrency: 'USD', entry: '1600.000', sl: '1592.000', expectedLots: '0.20', expectedRisk: '100.00', expectedSlPips: '800.0' },
 
       // Cross pairs with explicit quote->USD rate
       { id: 'EUR/GBP', accountCurrency: 'USD', entry: '0.85000', sl: '0.84750', rate: { from: 'GBP', to: 'USD', val: '1.25' }, expectedLots: '0.32', expectedRisk: '100.00', expectedSlPips: '25.0' },
@@ -146,6 +178,17 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
       { id: 'EUR/CAD', accountCurrency: 'USD', entry: '1.50000', sl: '1.49500', rate: { from: 'CAD', to: 'USD', val: '0.70' }, expectedLots: '0.28', expectedRisk: '98.00', expectedSlPips: '50.0' },
       { id: 'EUR/CHF', accountCurrency: 'USD', entry: '0.94000', sl: '0.93500', rate: { from: 'CHF', to: 'USD', val: '1.12' }, expectedLots: '0.17', expectedRisk: '95.20', expectedSlPips: '50.0' },
       { id: 'GBP/CHF', accountCurrency: 'USD', entry: '1.12000', sl: '1.11500', rate: { from: 'CHF', to: 'USD', val: '1.12' }, expectedLots: '0.17', expectedRisk: '95.20', expectedSlPips: '50.0' },
+      { id: 'GBP/CAD', accountCurrency: 'USD', entry: '1.75000', sl: '1.74500', rate: { from: 'CAD', to: 'USD', val: '0.70' }, expectedLots: '0.28', expectedRisk: '98.00', expectedSlPips: '50.0' },
+      { id: 'GBP/NZD', accountCurrency: 'USD', entry: '2.15000', sl: '2.14500', rate: { from: 'NZD', to: 'USD', val: '0.58' }, expectedLots: '0.34', expectedRisk: '98.60', expectedSlPips: '50.0' },
+      { id: 'EUR/NZD', accountCurrency: 'USD', entry: '1.82000', sl: '1.81500', rate: { from: 'NZD', to: 'USD', val: '0.58' }, expectedLots: '0.34', expectedRisk: '98.60', expectedSlPips: '50.0' },
+      { id: 'AUD/CAD', accountCurrency: 'USD', entry: '0.90000', sl: '0.89600', rate: { from: 'CAD', to: 'USD', val: '0.70' }, expectedLots: '0.35', expectedRisk: '98.00', expectedSlPips: '40.0' },
+      { id: 'AUD/CHF', accountCurrency: 'USD', entry: '0.58000', sl: '0.57600', rate: { from: 'CHF', to: 'USD', val: '1.125' }, expectedLots: '0.22', expectedRisk: '99.00', expectedSlPips: '40.0' },
+      { id: 'AUD/NZD', accountCurrency: 'USD', entry: '1.10000', sl: '1.09500', rate: { from: 'NZD', to: 'USD', val: '0.58' }, expectedLots: '0.34', expectedRisk: '98.60', expectedSlPips: '50.0' },
+      { id: 'CAD/CHF', accountCurrency: 'USD', entry: '0.63000', sl: '0.62500', rate: { from: 'CHF', to: 'USD', val: '1.12' }, expectedLots: '0.17', expectedRisk: '95.20', expectedSlPips: '50.0' },
+      { id: 'NZD/CAD', accountCurrency: 'USD', entry: '0.84000', sl: '0.83500', rate: { from: 'CAD', to: 'USD', val: '0.70' }, expectedLots: '0.28', expectedRisk: '98.00', expectedSlPips: '50.0' },
+      { id: 'NZD/CHF', accountCurrency: 'USD', entry: '0.52000', sl: '0.51500', rate: { from: 'CHF', to: 'USD', val: '1.12' }, expectedLots: '0.17', expectedRisk: '95.20', expectedSlPips: '50.0' },
+      { id: 'EUR/NGN', accountCurrency: 'USD', entry: '1700.000', sl: '1692.000', rate: { from: 'NGN', to: 'USD', val: '0.000625' }, expectedLots: '0.20', expectedRisk: '100.00', expectedSlPips: '800.0' },
+      { id: 'GBP/NGN', accountCurrency: 'USD', entry: '2000.000', sl: '1992.000', rate: { from: 'NGN', to: 'USD', val: '0.000625' }, expectedLots: '0.20', expectedRisk: '100.00', expectedSlPips: '800.0' },
     ];
 
     it.each(forexCases)(
@@ -1155,7 +1198,7 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
   // 9. COMPLETE SPECIFICATION LIBRARY — EVERY PROFILE & PROVIDER SWITCHING
   // -------------------------------------------------------------------------
   describe('Complete Specification Library — Every Profile & Switching Behavior', () => {
-    it('calculates every single specification profile across all 31 pre-populated instruments consistently with an independent reference formula', async () => {
+    it('calculates every single specification profile across all 43 pre-populated instruments consistently with an independent reference formula', async () => {
       const DecimalModule = (await import('decimal.js')).default;
       const fxAccountRates: Record<string, string> = {
         USD: '1',
@@ -1165,6 +1208,8 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
         GBP: '1.25',
         AUD: '0.64',
         EUR: '1.08',
+        NZD: '0.58',
+        NGN: '0.000625',
       };
 
       let totalProfilesTested = 0;
@@ -1180,7 +1225,9 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
           inst.category === 'forex'
             ? inst.quoteCurrency === 'JPY'
               ? '150.000'
-              : '1.20000'
+              : inst.quoteCurrency === 'NGN'
+                ? '1600.000'
+                : '1.20000'
             : inst.id === 'XAU/USD'
               ? '2650.0'
               : inst.id === 'XAG/USD'
@@ -1209,7 +1256,9 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
           inst.category === 'forex'
             ? inst.quoteCurrency === 'JPY'
               ? '0.500'
-              : '0.00200'
+              : inst.quoteCurrency === 'NGN'
+                ? '5.000'
+                : '0.00200'
             : inst.id === 'XAU/USD'
               ? '5.0'
               : inst.id === 'XAG/USD'
@@ -1580,8 +1629,8 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
       console.log('=== PIPSTINE FINAL RELEASE AUDIT REPORT ===');
       console.log(JSON.stringify(auditReport, null, 2));
 
-      expect(auditReport.forexPairsImplemented).toBe(19);
-      expect(auditReport.pairsWithIndependentlyTestedCalculations).toBe(19);
+      expect(auditReport.forexPairsImplemented).toBe(31);
+      expect(auditReport.pairsWithIndependentlyTestedCalculations).toBe(31);
       expect(auditReport.profilesVerifiedAgainstPublishedSpecifications).toBe(0);
       expect(auditReport.profilesAwaitingAuthoritativeDocumentation).toBe(totalProfiles);
       expect(auditReport.failedTests).toBe(0);
@@ -3140,7 +3189,519 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
       ).toBe(true);
     });
   });
+
+  // -------------------------------------------------------------------------
+  // 14. FX RATE TTL CACHE, IN-FLIGHT DEDUPLICATION & STALENESS GUARANTEES
+  // -------------------------------------------------------------------------
+  describe('FX Rate Caching, Deduplication, and Staleness Classification', () => {
+    it('deduplicates concurrent requests, serves cached hits within TTL, falls back to stale on upstream outages, and honors forceRefresh', async () => {
+      clearFxRateCache();
+      const originalFetch = globalThis.fetch;
+      let fetchCalls = 0;
+
+      try {
+        globalThis.fetch = (async () => {
+          fetchCalls += 1;
+          await new Promise((r) => setTimeout(r, 15));
+          return new Response(
+            JSON.stringify({ date: '2026-12-10', rates: { GBP: 0.8542 } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        // Concurrent calls for the same pair should share one upstream network request
+        const t0 = 1_700_000_000_000;
+        const [first, second] = await Promise.all([
+          getDelayedFxRateCached('EUR', 'GBP', { nowMs: t0 }),
+          getDelayedFxRateCached('EUR', 'GBP', { nowMs: t0 }),
+        ]);
+
+        expect(fetchCalls).toBe(1);
+        expect(first.ok).toBe(true);
+        expect(second.ok).toBe(true);
+        if (first.ok) {
+          expect(first.freshnessStatus).toBe('delayed');
+          expect(first.rate.rate).toBe('0.8542');
+          expect(first.rate.isStale).toBe(false);
+        }
+
+        // Subsequent lookup within TTL serves cached record without invoking fetch
+        const cachedHit = await getDelayedFxRateCached('EUR', 'GBP', {
+          nowMs: t0 + FX_CACHE_TTL_MS - 1000,
+        });
+        expect(fetchCalls).toBe(1);
+        expect(cachedHit.ok).toBe(true);
+        if (cachedHit.ok) {
+          expect(cachedHit.freshnessStatus).toBe('cached');
+          expect(cachedHit.rate.rate).toBe('0.8542');
+          expect(cachedHit.rate.isStale).toBe(false);
+          expect(cachedHit.rate.provider).toContain('Cached Delayed ECB');
+        }
+
+        // After TTL expires, if upstream fails with 503, return explicit stale fallback (within 24h window)
+        globalThis.fetch = (async () => {
+          fetchCalls += 1;
+          return new Response('Upstream error', { status: 503 });
+        }) as typeof fetch;
+
+        const staleFallback = await getDelayedFxRateCached('EUR', 'GBP', {
+          nowMs: t0 + FX_CACHE_TTL_MS + 60_000,
+        });
+        expect(fetchCalls).toBe(2);
+        expect(staleFallback.ok).toBe(true);
+        if (staleFallback.ok) {
+          expect(staleFallback.freshnessStatus).toBe('stale');
+          expect(staleFallback.rate.isStale).toBe(true);
+          expect(staleFallback.rate.rate).toBe('0.8542');
+          expect(staleFallback.rate.provider).toContain('Stale Cached ECB');
+        }
+
+        // Beyond max stale window, never serve expired data — mark unavailable
+        const expiredRes = await getDelayedFxRateCached('EUR', 'GBP', {
+          nowMs: t0 + FX_STALE_FALLBACK_MAX_MS + 60_000,
+        });
+        expect(expiredRes.ok).toBe(false);
+        expect(expiredRes.freshnessStatus).toBe('unavailable');
+
+        // forceRefresh bypasses fresh cache
+        globalThis.fetch = (async () => {
+          fetchCalls += 1;
+          return new Response(
+            JSON.stringify({ date: '2026-12-11', rates: { GBP: 0.8601 } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const refreshed = await getDelayedFxRateCached('EUR', 'GBP', {
+          forceRefresh: true,
+          nowMs: t0 + 1000,
+        });
+        expect(refreshed.ok).toBe(true);
+        if (refreshed.ok) {
+          expect(refreshed.freshnessStatus).toBe('delayed');
+          expect(refreshed.rate.rate).toBe('0.8601');
+        }
+      } finally {
+        clearFxRateCache();
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('never fabricates NGN rates and resolves identity pairs immediately', async () => {
+      clearFxRateCache();
+      const ngn = await getDelayedFxRateCached('USD', 'NGN');
+      expect(ngn.ok).toBe(false);
+      expect(ngn.freshnessStatus).toBe('unavailable');
+
+      const identity = await getDelayedFxRateCached('JPY', 'JPY');
+      expect(identity.ok).toBe(true);
+      if (identity.ok) {
+        expect(identity.freshnessStatus).toBe('live');
+        expect(identity.rate.rate).toBe('1');
+      }
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 15. UNRESTRICTED CUSTOM BACKGROUND THEME & WCAG READABILITY GUARANTEES
+  // -------------------------------------------------------------------------
+  describe('Unrestricted Custom Background Color Theme & Readability', () => {
+    it('parses unrestricted HEX, RGB, and HSL colors accurately and rejects invalid inputs', () => {
+      expect(parseAnyColorToHex('#abc')).toBe('#AABBCC');
+      expect(parseAnyColorToHex('1E3A8A')).toBe('#1E3A8A');
+      expect(parseAnyColorToHex('rgb(245, 240, 230)')).toBe('#F5F0E6');
+      expect(parseAnyColorToHex('255, 0, 128')).toBe('#FF0080');
+      expect(parseAnyColorToHex('hsl(210, 50%, 20%)')).toBe('#1A334D');
+      expect(parseAnyColorToHex('hsl(0, 100%, 50%)')).toBe('#FF0000');
+
+      expect(parseAnyColorToHex('')).toBeNull();
+      expect(parseAnyColorToHex('rgb(300, 0, 0)')).toBeNull();
+      expect(parseAnyColorToHex('not-a-color')).toBeNull();
+    });
+
+    it('maintains WCAG AA (>= 4.5:1) contrast for primary, secondary, and semantic text across arbitrary backgrounds', () => {
+      const testColors = [
+        DEFAULT_BACKGROUND_COLOR,
+        '#FFFFFF',
+        '#000000',
+        '#F4F6F9',
+        '#64748B', // tricky mid-tone slate
+        '#1E3A8A', // deep cobalt
+        '#FDE68A', // warm pastel yellow
+        '#FF00AA', // neon magenta
+        '#14532D', // forest green
+      ];
+
+      for (const hex of testColors) {
+        const tokens = computeAdaptiveThemeTokens(hex);
+        const bgRgb = hexToRgb(tokens.hex)!;
+        const mainRgb = hexToRgb(tokens.cssVariables['--pipstine-text-main'])!;
+        const secRgb = hexToRgb(tokens.cssVariables['--pipstine-text-secondary'])!;
+        const accentRgb = hexToRgb(tokens.cssVariables['--pipstine-accent-text'])!;
+        const dangerRgb = hexToRgb(tokens.cssVariables['--pipstine-danger-text'])!;
+        const warningRgb = hexToRgb(tokens.cssVariables['--pipstine-warning-text'])!;
+        const successRgb = hexToRgb(tokens.cssVariables['--pipstine-success-text'])!;
+
+        expect(getContrastRatio(bgRgb, mainRgb)).toBeGreaterThanOrEqual(4.5);
+        expect(getContrastRatio(bgRgb, secRgb)).toBeGreaterThanOrEqual(4.5);
+        expect(getContrastRatio(bgRgb, accentRgb)).toBeGreaterThanOrEqual(4.5);
+        expect(getContrastRatio(bgRgb, dangerRgb)).toBeGreaterThanOrEqual(4.5);
+        expect(getContrastRatio(bgRgb, warningRgb)).toBeGreaterThanOrEqual(4.5);
+        expect(getContrastRatio(bgRgb, successRgb)).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 16. KEYLESS MULTI-SOURCE LIVE MARKET DATA SERVICE & STALENESS VALIDATION
+  // -------------------------------------------------------------------------
+  describe('Keyless Multi-Source Market Data Service & Staleness Validation', () => {
+    it('classifies intraday and daily reference timestamps accurately into live, delayed, and stale', () => {
+      const nowMs = Date.parse('2026-12-11T12:00:00.000Z');
+      expect(
+        classifyFreshnessFromAge('2026-12-11T11:57:00.000Z', nowMs, 'intraday')
+      ).toEqual({ freshnessStatus: 'live', isStale: false });
+
+      expect(
+        classifyFreshnessFromAge('2026-12-11T11:45:00.000Z', nowMs, 'intraday')
+      ).toEqual({ freshnessStatus: 'delayed', isStale: false });
+
+      expect(
+        classifyFreshnessFromAge('2026-12-11T10:30:00.000Z', nowMs, 'intraday')
+      ).toEqual({ freshnessStatus: 'stale', isStale: true });
+
+      expect(
+        classifyFreshnessFromAge('2026-12-11T00:00:00.000Z', nowMs, 'daily_ref')
+      ).toEqual({ freshnessStatus: 'delayed', isStale: false });
+
+      expect(
+        classifyFreshnessFromAge('2026-12-09T00:00:00.000Z', nowMs, 'daily_ref')
+      ).toEqual({ freshnessStatus: 'stale', isStale: true });
+    });
+
+    it('retrieves FX rates across Yahoo direct/inverse and ExchangeRate-API NGN, validates currency metadata, and falls back to stale within 24h', async () => {
+      clearMarketDataCache();
+      const originalFetch = globalThis.fetch;
+      const nowMs = Date.parse('2026-12-11T12:00:00.000Z');
+      const marketUnix = Math.floor((nowMs - 30_000) / 1000); // 30s ago -> live
+
+      try {
+        globalThis.fetch = (async (inputUrl: RequestInfo | URL) => {
+          const urlStr = String(inputUrl);
+          if (urlStr.includes('query1.finance.yahoo.com') && urlStr.includes('EURUSD%3DX')) {
+            return new Response(
+              JSON.stringify({
+                chart: {
+                  result: [
+                    {
+                      meta: {
+                        regularMarketPrice: 1.0842,
+                        regularMarketTime: marketUnix,
+                        currency: 'USD',
+                        symbol: 'EURUSD=X',
+                      },
+                    },
+                  ],
+                },
+              }),
+              { status: 200 }
+            );
+          }
+          if (urlStr.includes('query1.finance.yahoo.com') && urlStr.includes('NZDNGN%3DX')) {
+            return new Response('Not Found', { status: 404 });
+          }
+          if (urlStr.includes('query1.finance.yahoo.com') && urlStr.includes('NGNNZD%3DX')) {
+            return new Response('Not Found', { status: 404 });
+          }
+          if (urlStr.includes('open.er-api.com/v6/latest/NZD')) {
+            return new Response(
+              JSON.stringify({
+                result: 'success',
+                time_last_update_unix: Math.floor((nowMs - 2 * 3600 * 1000) / 1000),
+                rates: { NGN: 842.5 },
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response('Upstream error', { status: 503 });
+        }) as typeof fetch;
+
+        const eurUsd = await getMarketFxRate('EUR', 'USD', { nowMs });
+        expect(eurUsd.ok).toBe(true);
+        if (eurUsd.ok) {
+          expect(eurUsd.freshnessStatus).toBe('live');
+          expect(eurUsd.rate.sourceMode).toBe('live_api');
+          expect(eurUsd.rate.rate).toBe('1.0842');
+          expect(eurUsd.rate.isStale).toBe(false);
+        }
+
+        const nzdNgn = await getMarketFxRate('NZD', 'NGN', { nowMs });
+        expect(nzdNgn.ok).toBe(true);
+        if (nzdNgn.ok) {
+          expect(nzdNgn.freshnessStatus).toBe('delayed');
+          expect(nzdNgn.rate.rate).toBe('842.5');
+          expect(nzdNgn.rate.provider).toContain('ExchangeRate-API Open');
+        }
+
+        // Subsequent cached call within TTL returns 'cached'
+        const cachedHit = await getMarketFxRate('EUR', 'USD', {
+          nowMs: nowMs + 10_000,
+        });
+        expect(cachedHit.ok).toBe(true);
+        if (cachedHit.ok) {
+          expect(cachedHit.freshnessStatus).toBe('cached');
+        }
+
+        // Total outage after TTL expires serves explicit stale fallback up to 24h
+        globalThis.fetch = (async () =>
+          new Response('Down', { status: 503 })) as typeof fetch;
+
+        const staleOut = await getMarketFxRate('EUR', 'USD', {
+          nowMs: nowMs + MARKET_CACHE_TTL_MS + 60_000,
+        });
+        expect(staleOut.ok).toBe(true);
+        if (staleOut.ok) {
+          expect(staleOut.freshnessStatus).toBe('stale');
+          expect(staleOut.rate.isStale).toBe(true);
+        }
+
+        // Beyond 24h stale window -> unavailable (never invent data)
+        const unavailableOut = await getMarketFxRate('EUR', 'USD', {
+          nowMs: nowMs + MARKET_STALE_FALLBACK_MAX_MS + 60_000,
+        });
+        expect(unavailableOut.ok).toBe(false);
+        expect(unavailableOut.freshnessStatus).toBe('unavailable');
+      } finally {
+        clearMarketDataCache();
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('retrieves spot metal quotes from Gold-API, falls back to delayed futures benchmark if Gold-API fails, and marks Coffee unavailable', async () => {
+      clearMarketDataCache();
+      const originalFetch = globalThis.fetch;
+      const nowMs = Date.parse('2026-12-11T12:00:00.000Z');
+
+      try {
+        globalThis.fetch = (async (inputUrl: RequestInfo | URL) => {
+          const urlStr = String(inputUrl);
+          if (urlStr.includes('api.gold-api.com/price/XAU')) {
+            return new Response(
+              JSON.stringify({
+                price: 2665.45,
+                updatedAt: '2026-12-11T11:59:10.000Z',
+              }),
+              { status: 200 }
+            );
+          }
+          if (urlStr.includes('api.gold-api.com/price/XAG')) {
+            return new Response('Gold API down', { status: 503 });
+          }
+          if (urlStr.includes('SI%3DF')) {
+            return new Response(
+              JSON.stringify({
+                chart: {
+                  result: [
+                    {
+                      meta: {
+                        regularMarketPrice: 31.425,
+                        regularMarketTime: Math.floor((nowMs - 20_000) / 1000),
+                        currency: 'USD',
+                        symbol: 'SI=F',
+                      },
+                    },
+                  ],
+                },
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response('Not found', { status: 404 });
+        }) as typeof fetch;
+
+        const xau = await getInstrumentMarketQuote('XAU/USD', { nowMs });
+        expect(xau.ok).toBe(true);
+        if (xau.ok) {
+          expect(xau.freshnessStatus).toBe('live');
+          expect(xau.quote.price).toBe('2665.45');
+          expect(xau.quote.provider).toContain('Gold-API');
+        }
+
+        const xagFallback = await getInstrumentMarketQuote('XAG/USD', { nowMs });
+        expect(xagFallback.ok).toBe(true);
+        if (xagFallback.ok) {
+          expect(xagFallback.freshnessStatus).toBe('delayed');
+          expect(xagFallback.quote.sourceMode).toBe('delayed');
+          expect(xagFallback.quote.price).toBe('31.425');
+        }
+
+        const coffee = await getInstrumentMarketQuote('COFFEE', { nowMs });
+        expect(coffee.ok).toBe(false);
+        expect(coffee.freshnessStatus).toBe('unavailable');
+      } finally {
+        clearMarketDataCache();
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('emits accurate validation warnings for delayed/stale quotes while accepting fresh live_api conversion rates cleanly', () => {
+      const delayedEntry = validatePositionCalculation(
+        makeInput({
+          priceSourceMode: 'delayed',
+          priceTimestamp: '2026-12-06T11:55:00.000Z', // 5m ago
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(delayedEntry.canCalculate).toBe(true);
+      expect(
+        delayedEntry.issues.some((i) => i.code === 'DELAYED_MARKET_DATA')
+      ).toBe(true);
+
+      const staleEntry = validatePositionCalculation(
+        makeInput({
+          priceSourceMode: 'delayed',
+          priceTimestamp: '2026-12-06T10:00:00.000Z', // 2h ago
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(staleEntry.canCalculate).toBe(true);
+      expect(
+        staleEntry.issues.some((i) => i.code === 'STALE_MARKET_DATA')
+      ).toBe(true);
+
+      const liveRateValid = validatePositionCalculation(
+        makeInput({
+          accountCurrency: 'GBP',
+          priceSourceMode: 'live',
+          priceTimestamp: NOW_ISO,
+          quoteToAccountRate: {
+            fromCurrency: 'USD',
+            toCurrency: 'GBP',
+            rate: '0.7900',
+            provider: 'Yahoo Finance FX (USDGBP=X)',
+            sourceMode: 'live_api',
+            timestamp: NOW_ISO,
+            isStale: false,
+            freshnessStatus: 'live',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(liveRateValid.canCalculate).toBe(true);
+      expect(
+        liveRateValid.issues.some(
+          (i) => i.code === 'DELAYED_CONVERSION_RATE' || i.code === 'STALE_CONVERSION_RATE'
+        )
+      ).toBe(false);
+
+      const upstreamStaleRate = validatePositionCalculation(
+        makeInput({
+          accountCurrency: 'GBP',
+          quoteToAccountRate: {
+            fromCurrency: 'USD',
+            toCurrency: 'GBP',
+            rate: '0.7900',
+            provider: 'Yahoo Finance FX (stale fallback)',
+            sourceMode: 'live_api',
+            timestamp: NOW_ISO,
+            isStale: true,
+            freshnessStatus: 'stale',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(
+        upstreamStaleRate.issues.some((i) => i.code === 'STALE_CONVERSION_RATE')
+      ).toBe(true);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 17. GOOGLE ADSENSE COMPLIANCE, APPROVAL GATING & CONSENT MODE V2
+  // -------------------------------------------------------------------------
+  describe('Google AdSense Configuration, Approval Gate & Consent Mode v2', () => {
+    it('blocks fake/placeholder client IDs and suppresses all ad units when account or site is not approved', () => {
+      const unapproved = parseAdSenseConfig({
+        VITE_ADSENSE_CLIENT_ID: 'ca-pub-1234567890123456',
+        VITE_ADSENSE_VERIFICATION_ENABLED: 'true',
+        VITE_ADSENSE_APPROVED: 'false',
+        VITE_ADSENSE_SLOT_BELOW_CALCULATOR: '1122334455',
+      });
+
+      expect(unapproved.clientId).toBe('ca-pub-1234567890123456');
+      expect(unapproved.canInjectVerificationTag).toBe(true);
+      expect(unapproved.canServeAds).toBe(false);
+      expect(resolveAdSlotId(unapproved, 'below_calculator')).toBeNull();
+      expect(resolveAdSlotId(unapproved, 'guide_mid')).toBeNull();
+
+      const fakePlaceholder = parseAdSenseConfig({
+        VITE_ADSENSE_CLIENT_ID: 'ca-pub-XXXXXXXXXXXXXXXX',
+        VITE_ADSENSE_APPROVED: 'true',
+        VITE_ADSENSE_SLOT_BELOW_CALCULATOR: '1122334455',
+      });
+      expect(fakePlaceholder.clientId).toBeNull();
+      expect(fakePlaceholder.canServeAds).toBe(false);
+      expect(resolveAdSlotId(fakePlaceholder, 'below_calculator')).toBeNull();
+    });
+
+    it('enables only validly formatted numeric ad unit slots once approved and generates valid ads.txt records', () => {
+      const approved = parseAdSenseConfig({
+        VITE_ADSENSE_CLIENT_ID: 'ca-pub-1234567890123456',
+        VITE_ADSENSE_APPROVED: 'true',
+        VITE_ADSENSE_SLOT_BELOW_CALCULATOR: '9876543210',
+        VITE_ADSENSE_SLOT_GUIDE_MID: 'not-a-slot',
+        VITE_ADSENSE_SLOT_EDITORIAL_BOTTOM: '1234567890',
+      });
+
+      expect(approved.canServeAds).toBe(true);
+      expect(resolveAdSlotId(approved, 'below_calculator')).toBe('9876543210');
+      expect(resolveAdSlotId(approved, 'guide_mid')).toBeNull();
+      expect(resolveAdSlotId(approved, 'editorial_bottom')).toBe('1234567890');
+
+      expect(buildAdsTxtLine('ca-pub-1234567890123456')).toBe(
+        'google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n'
+      );
+      expect(buildAdsTxtLine('ca-pub-invalid')).toBeNull();
+      expect(buildAdsTxtLine('')).toBeNull();
+    });
+
+    it('enforces GDPR deny-by-default Google Consent Mode v2 signals until user explicitly grants consent', () => {
+      const def = createDefaultConsentState();
+      expect(def.status).toBe('unset');
+      expect(toGoogleConsentPayload(def, true)).toEqual({
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'denied',
+        functionality_storage: 'granted',
+        security_storage: 'granted',
+        wait_for_update: 500,
+      });
+
+      const accepted = {
+        ...def,
+        status: 'accepted_all' as const,
+        adStorage: true,
+        adUserData: true,
+        adPersonalization: true,
+        analyticsStorage: true,
+      };
+      expect(toGoogleConsentPayload(accepted)).toEqual({
+        ad_storage: 'granted',
+        ad_user_data: 'granted',
+        ad_personalization: 'granted',
+        analytics_storage: 'granted',
+        functionality_storage: 'granted',
+        security_storage: 'granted',
+      });
+    });
+  });
 });
+
 
 
 

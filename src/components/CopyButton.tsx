@@ -72,13 +72,13 @@ export function CopyButton({ value, label, testId }: CopyButtonProps) {
       data-testid={testId}
       className={`inline-flex items-center gap-1 h-7 px-1.5 rounded border text-[11px] font-medium transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
         copied
-          ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-300'
-          : 'bg-[#161B22] border-[#262D3B] text-slate-400 hover:text-slate-100 hover:border-[#343E52]'
+          ? 'bg-emerald-600/15 border-emerald-600/50 text-[var(--pipstine-success-text)]'
+          : 'bg-[var(--pipstine-control-bg)] border-[var(--pipstine-border)] text-[var(--pipstine-text-secondary)] hover:text-[var(--pipstine-text-main)] hover:border-[var(--pipstine-border-strong)]'
       }`}
     >
       {copied ? (
         <>
-          <Check className="h-3 w-3 text-emerald-400 shrink-0" aria-hidden="true" />
+          <Check className="h-3 w-3 text-[var(--pipstine-success-text)] shrink-0" aria-hidden="true" />
           <span>Copied</span>
         </>
       ) : (

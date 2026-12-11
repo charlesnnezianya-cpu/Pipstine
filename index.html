@@ -9,11 +9,46 @@
     <meta property="og:description" content="Precision in Every Position. Multi-asset position sizing and risk management engine for Forex, Metals, Indices, Energy, and Commodities." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="google-adsense-account" content="ca-pub-9220999015566931" />
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        window.dataLayer.push(arguments);
+      }
+      window.gtag = window.gtag || gtag;
+      (function () {
+        var adGranted = false;
+        var analyticsGranted = false;
+        try {
+          var raw = window.localStorage.getItem('pipstine.consent.v1');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.version === 1) {
+              adGranted = Boolean(parsed.adPersonalization && parsed.adStorage);
+              analyticsGranted = Boolean(parsed.analyticsStorage);
+            }
+          }
+        } catch (_) {}
+        window.gtag('consent', 'default', {
+          ad_storage: adGranted ? 'granted' : 'denied',
+          ad_user_data: adGranted ? 'granted' : 'denied',
+          ad_personalization: adGranted ? 'granted' : 'denied',
+          analytics_storage: analyticsGranted ? 'granted' : 'denied',
+          functionality_storage: 'granted',
+          security_storage: 'granted',
+          wait_for_update: 500
+        });
+        window.adsbygoogle = window.adsbygoogle || [];
+        window.adsbygoogle.requestNonPersonalizedAds = adGranted ? 0 : 1;
+      })();
+    </script>
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9220999015566931"
+     crossorigin="anonymous"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
-  <body class="bg-[#050608] text-white antialiased selection:bg-blue-500/30 selection:text-blue-100">
+  <body class="antialiased selection:bg-blue-500/30 selection:text-blue-100">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

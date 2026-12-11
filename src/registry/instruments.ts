@@ -21,14 +21,14 @@ function buildFxInstrument(
   baseCurrency: string,
   quoteCurrency: string
 ): InstrumentDefinition {
-  const isJpy = quoteCurrency === 'JPY';
+  const isTwoDecimalPip = quoteCurrency === 'JPY' || quoteCurrency === 'NGN';
   const symbolBase = `${baseCurrency}${quoteCurrency}`;
-  const pricePrecision = isJpy ? 3 : 5;
-  const tickSize = isJpy ? '0.001' : '0.00001';
-  const pipSize = isJpy ? '0.01' : '0.0001';
-  const stdTickValue = isJpy ? '100' : '1';
-  const miniTickValue = isJpy ? '10' : '0.1';
-  const microTickValue = isJpy ? '1' : '0.01';
+  const pricePrecision = isTwoDecimalPip ? 3 : 5;
+  const tickSize = isTwoDecimalPip ? '0.001' : '0.00001';
+  const pipSize = isTwoDecimalPip ? '0.01' : '0.0001';
+  const stdTickValue = isTwoDecimalPip ? '100' : '1';
+  const miniTickValue = isTwoDecimalPip ? '10' : '0.1';
+  const microTickValue = isTwoDecimalPip ? '1' : '0.01';
 
   const standardProfile: VenueSpecificationProfile = {
     profileId: `${id}:otc_standard`,
@@ -108,7 +108,7 @@ function buildFxInstrument(
 
 export const INSTRUMENT_REGISTRY: InstrumentDefinition[] = [
   // =========================================================================
-  // A. FOREX — MAJORS & CROSSES (19 PAIRS, 57 PROFILES)
+  // A. FOREX — ALL 28 G8 MAJORS & CROSSES + NGN PAIRS (31 PAIRS, 93 PROFILES)
   // =========================================================================
   buildFxInstrument('EUR/USD', 'Euro / US Dollar', 'EUR', 'USD'),
   buildFxInstrument('GBP/USD', 'British Pound / US Dollar', 'GBP', 'USD'),
@@ -130,6 +130,19 @@ export const INSTRUMENT_REGISTRY: InstrumentDefinition[] = [
   buildFxInstrument('EUR/CAD', 'Euro / Canadian Dollar', 'EUR', 'CAD'),
   buildFxInstrument('EUR/CHF', 'Euro / Swiss Franc', 'EUR', 'CHF'),
   buildFxInstrument('GBP/CHF', 'British Pound / Swiss Franc', 'GBP', 'CHF'),
+  buildFxInstrument('GBP/CAD', 'British Pound / Canadian Dollar', 'GBP', 'CAD'),
+  buildFxInstrument('GBP/NZD', 'British Pound / New Zealand Dollar', 'GBP', 'NZD'),
+  buildFxInstrument('EUR/NZD', 'Euro / New Zealand Dollar', 'EUR', 'NZD'),
+  buildFxInstrument('AUD/CAD', 'Australian Dollar / Canadian Dollar', 'AUD', 'CAD'),
+  buildFxInstrument('AUD/CHF', 'Australian Dollar / Swiss Franc', 'AUD', 'CHF'),
+  buildFxInstrument('AUD/NZD', 'Australian Dollar / New Zealand Dollar', 'AUD', 'NZD'),
+  buildFxInstrument('CAD/CHF', 'Canadian Dollar / Swiss Franc', 'CAD', 'CHF'),
+  buildFxInstrument('NZD/CAD', 'New Zealand Dollar / Canadian Dollar', 'NZD', 'CAD'),
+  buildFxInstrument('NZD/CHF', 'New Zealand Dollar / Swiss Franc', 'NZD', 'CHF'),
+
+  buildFxInstrument('USD/NGN', 'US Dollar / Nigerian Naira', 'USD', 'NGN'),
+  buildFxInstrument('EUR/NGN', 'Euro / Nigerian Naira', 'EUR', 'NGN'),
+  buildFxInstrument('GBP/NGN', 'British Pound / Nigerian Naira', 'GBP', 'NGN'),
 
   // =========================================================================
   // B. PRECIOUS METALS (TICK & CONTRACT-UNIT BASED — NO FOREX PIP FORMULA)

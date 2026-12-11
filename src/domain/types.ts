@@ -20,7 +20,8 @@ export type RateSourceMode =
   | 'derived_from_entry'
   | 'cross_path'
   | 'manual'
-  | 'delayed_api';
+  | 'delayed_api'
+  | 'live_api';
 
 export type SpecificationVerificationStatus =
   | 'verified'
@@ -108,7 +109,16 @@ export interface MarketPriceRecord {
   sourceMode: PriceSourceMode;
   retrievedAt: string;
   isStale: boolean;
+  freshnessStatus?: RateFreshnessStatus;
+  marketSymbol?: string;
 }
+
+export type RateFreshnessStatus =
+  | 'live'
+  | 'delayed'
+  | 'cached'
+  | 'stale'
+  | 'unavailable';
 
 export interface CurrencyRateRecord {
   fromCurrency: string;
@@ -120,6 +130,10 @@ export interface CurrencyRateRecord {
   /** Intermediate path if cross-rate was constructed, e.g. ['EUR', 'USD', 'NGN'] */
   path?: string[];
   isStale?: boolean;
+  /** Explicit market data freshness classification */
+  freshnessStatus?: RateFreshnessStatus;
+  /** Reference publication date from upstream provider when applicable */
+  providerDate?: string;
 }
 
 export interface AdvancedSpecificationOverrides {

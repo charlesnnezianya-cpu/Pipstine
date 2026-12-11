@@ -380,7 +380,7 @@ export function validatePositionCalculation(
     }
   }
 
-  // 4. Stale or invalid market price timestamp detection (when supplied)
+  // 4. Stale, delayed, or invalid market price timestamp detection (when supplied)
   if (input.priceTimestamp && input.priceTimestamp.trim()) {
     const quoteTime = Date.parse(input.priceTimestamp.trim());
     const now = Date.parse(nowIso);
@@ -399,6 +399,13 @@ export function validatePositionCalculation(
           severity: 'warning',
           field: 'entryPrice',
           message: `Market price timestamp is ${Math.round(ageMinutes)} minutes old (stale quote warning).`,
+        });
+      } else if (input.priceSourceMode === 'delayed') {
+        issues.push({
+          code: 'DELAYED_MARKET_DATA',
+          severity: 'warning',
+          field: 'entryPrice',
+          message: `Using delayed market quote (${Math.max(1, Math.round(ageMinutes))} min old — verify against live broker price).`,
         });
       }
     }
@@ -658,12 +665,12 @@ export function validatePositionCalculation(
         });
       }
 
-      if (profitRate.isStale) {
+      if (profitRate.isStale || profitRate.freshnessStatus === 'stale') {
         issues.push({
           code: 'STALE_CONVERSION_RATE',
           severity: 'warning',
           field: 'quoteToAccountRate',
-          message: `Conversion rate ${profitRate.fromCurrency} → ${profitRate.toCurrency} timestamp (${profitRate.timestamp}) is over 24 hours old.`,
+          message: `Conversion rate ${profitRate.fromCurrency} → ${profitRate.toCurrency} (${profitRate.timestamp}) is stale or from a closed market session.`,
         });
       }
 
@@ -679,7 +686,7 @@ export function validatePositionCalculation(
           code: 'DELAYED_CONVERSION_RATE',
           severity: 'warning',
           field: 'quoteToAccountRate',
-          message: `Using delayed ECB reference rate for ${profitRate.fromCurrency} → ${profitRate.toCurrency} (not a live execution quote).`,
+          message: `Using delayed reference rate for ${profitRate.fromCurrency} → ${profitRate.toCurrency} (${profitRate.provider}).`,
         });
       }
     } else if (rateRes.missingPair) {
@@ -687,10 +694,7 @@ export function validatePositionCalculation(
         code: 'MISSING_CONVERSION_RATE',
         severity: 'error',
         field: 'quoteToAccountRate',
-        message:
-          accountUpper === 'NGN'
-            ? `Conversion from ${profitUpper} to NGN is required. Enter a verified or manual ${profitUpper} → NGN rate.`
-            : `Missing conversion rate for ${rateRes.missingPair.fromCurrency} → ${rateRes.missingPair.toCurrency}. Fetch delayed ECB rate or enter a manual rate.`,
+        message: `Missing conversion rate for ${rateRes.missingPair.fromCurrency} → ${rateRes.missingPair.toCurrency}. Fetch current market rate or enter a manual rate.`,
       });
     }
 

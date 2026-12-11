@@ -145,7 +145,7 @@ export function buildCalculationReport(
       specificationVersion: `${spec.version} (checked ${spec.lastVerificationDate})`,
       unitValue: unitValueParts.join(' | '),
       currencyConversionRate: `1 ${rate.fromCurrency} = ${rate.rate} ${rate.toCurrency}${pathSuffix}`,
-      conversionSource: `${rate.provider} (${rate.sourceMode})`,
+      conversionSource: `${rate.provider} (${rate.freshnessStatus ?? rate.sourceMode})`,
       dataTimestamps: `Calculation: ${result.calculatedAt} | Rate timestamp: ${rate.timestamp}${input.priceTimestamp ? ` | Price timestamp: ${input.priceTimestamp}` : ''}`,
       volumeIncrement: `Min ${spec.volumeMin} / Max ${spec.volumeMax} / Step ${spec.volumeStep}`,
       roundingMethod: out.roundingMethod,

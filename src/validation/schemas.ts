@@ -35,10 +35,15 @@ export const CurrencyRateSchema = z.object({
     'cross_path',
     'manual',
     'delayed_api',
+    'live_api',
   ]),
   timestamp: z.string().trim().min(1),
   path: z.array(z.string()).optional(),
   isStale: z.boolean().optional(),
+  freshnessStatus: z
+    .enum(['live', 'delayed', 'cached', 'stale', 'unavailable'])
+    .optional(),
+  providerDate: z.string().optional(),
 });
 
 export const PositionCalculationInputSchema = z.object({
