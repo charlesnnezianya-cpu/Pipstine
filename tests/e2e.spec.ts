@@ -722,23 +722,40 @@ test.describe('Pipstine Functional Workflow Suite', () => {
     });
   }
 
-  test('AdSense compliance readiness: live Below Calculator ad unit, ads.txt, interactive Consent Mode preferences, and publisher/legal pages across viewports', async ({
+  test('AdSense readiness, pre-approval zero-ad gating, Consent Mode v2, SEO routes, Educational Resources, and 404 handling across viewports', async ({
     page,
     request,
   }) => {
-    // 1. Verify crawler & monetization endpoints cleanly
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => consoleErrors.push(err.message));
+
+    // 1. Verify crawler & verification endpoints cleanly
     const robotsRes = await request.get('/robots.txt');
     expect(robotsRes.status()).toBe(200);
     const robotsText = await robotsRes.text();
     expect(robotsText).toContain('Mediapartners-Google');
+    expect(robotsText).toContain('Disallow: /api/');
     expect(robotsText).toContain('Sitemap:');
 
     const sitemapRes = await request.get('/sitemap.xml');
     expect(sitemapRes.status()).toBe(200);
     const sitemapText = await sitemapRes.text();
-    expect(sitemapText).toContain('/privacy');
-    expect(sitemapText).toContain('/guide');
-    expect(sitemapText).toContain('/terms');
+    for (const expectedPath of [
+      '/resources',
+      '/resources/position-sizing-fundamentals',
+      '/methodology',
+      '/guide',
+      '/about',
+      '/contact',
+      '/privacy',
+      '/terms',
+      '/disclaimer',
+    ]) {
+      expect(sitemapText).toContain(expectedPath);
+    }
 
     const adsTxtRes = await request.get('/ads.txt');
     expect(adsTxtRes.status()).toBe(200);
@@ -746,7 +763,7 @@ test.describe('Pipstine Functional Workflow Suite', () => {
       'google.com, pub-9220999015566931, DIRECT, f08c47fec0942fa0\n'
     );
 
-    // 2. Load home route and confirm official Below Calculator ad unit attributes & positioning
+    // 2. Load home route: AdSense verification stays intact while zero premature ad slots render before approval
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
 
@@ -755,25 +772,7 @@ test.describe('Pipstine Functional Workflow Suite', () => {
     await expect(
       page.locator('script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9220999015566931"]')
     ).toHaveCount(1);
-
-    const adWrapper = page.locator('[data-testid="ad-unit-below_calculator"]');
-    await expect(page.locator('[data-testid^="ad-unit-"]')).toHaveCount(1);
-    await expect(adWrapper).toHaveCount(1);
-
-    const adIns = adWrapper.locator('ins.adsbygoogle');
-    await expect(adIns).toHaveCount(1);
-    await expect(adIns).toHaveAttribute('data-ad-client', 'ca-pub-9220999015566931');
-    await expect(adIns).toHaveAttribute('data-ad-slot', '6156125361');
-    await expect(adIns).toHaveAttribute('data-ad-format', 'auto');
-    await expect(adIns).toHaveAttribute('data-full-width-responsive', 'true');
-
-    // Verify ad placement sits strictly BELOW the calculator form (zero overlap with buttons/inputs)
-    const calcBox = await page.locator('form').boundingBox();
-    const adBox = await adWrapper.boundingBox();
-    expect(calcBox).not.toBeNull();
-    if (calcBox && adBox) {
-      expect(adBox.y).toBeGreaterThanOrEqual(calcBox.y + calcBox.height);
-    }
+    await expect(page.locator('[data-testid^="ad-unit-"]')).toHaveCount(0);
 
     // 3. Test Consent Mode v2 banner & persistent selection
     await expect(page.locator('[data-testid="consent-banner"]')).toBeVisible();
@@ -782,37 +781,66 @@ test.describe('Pipstine Functional Workflow Suite', () => {
     await page.click('[data-testid="consent-save-preferences-btn"]');
     await expect(page.locator('[data-testid="consent-banner"]')).toHaveCount(0);
 
-    // Reopen preferences anytime from footer
     await page.click('[data-testid="footer-privacy-settings-btn"]');
     await expect(page.locator('#consent-modal-title')).toBeVisible();
     await page.click('button:has-text("Use Non-Personalized Only")');
     await expect(page.locator('#consent-modal-title')).toHaveCount(0);
 
-    // 4. Verify all routes & responsive Below Calculator placement across mobile, tablet, and desktop
+    // 4. Test Educational Resources filtering, search, and article reading
+    await page.goto('/resources');
+    await expect(page.locator('h1')).toContainText('Position Sizing & Risk Education');
+    await page.click('button[role="tab"]:has-text("Multi-Asset Specs")');
+    await expect(page.locator('text=Showing 1 of 7 guides')).toBeVisible();
+    await page.click('button[role="tab"]:has-text("All Topics")');
+    await page.fill('input[aria-label="Search educational guides"]', 'worked');
+    await expect(page.locator('text=Step-by-Step Position Sizing Tutorials')).toBeVisible();
+    await page.click('text=Step-by-Step Position Sizing Tutorials');
+    await expect(page.locator('h1')).toContainText('Step-by-Step Position Sizing Tutorials');
+    const canonicalArticle = await page.locator('link[rel="canonical"]').getAttribute('href');
+    expect(canonicalArticle).toBe('https://pipstine.vercel.app/resources/worked-position-sizing-tutorials');
+
+    // 5. Verify mobile navigation drawer & all public routes across viewports + 404 route
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page.click('[data-testid="mobile-nav-toggle"]');
+    await expect(page.locator('#mobile-site-menu')).toBeVisible();
+    await page.locator('#mobile-site-menu a:has-text("Methodology")').click();
+    await expect(page.locator('h1')).toContainText('Calculation Methodology & Engine Transparency');
+
     for (const vp of [
       { width: 390, height: 844, name: 'Mobile' },
       { width: 768, height: 1024, name: 'Tablet' },
       { width: 1440, height: 900, name: 'Desktop' },
     ]) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/');
-      await expect(page.locator('[data-testid="ad-unit-below_calculator"]')).toHaveCount(1);
-      await assertNoHorizontalScroll(page, `below-calculator ad on ${vp.name}`);
 
       for (const routeCheck of [
-        { path: '/guide', heading: 'Position Sizing & Risk Management Guide' },
-        { path: '/about', heading: 'About Pipstine' },
-        { path: '/privacy', heading: 'Privacy Policy & Cookie Disclosures' },
-        { path: '/terms', heading: 'Terms of Use & Risk Disclaimer' },
-        { path: '/contact', heading: 'Contact Pipstine' },
+        { path: '/', heading: 'Position Sizing & Risk Calculator', canonical: 'https://pipstine.vercel.app/' },
+        { path: '/resources', heading: 'Position Sizing & Risk Education', canonical: 'https://pipstine.vercel.app/resources' },
+        { path: '/methodology', heading: 'Calculation Methodology & Engine Transparency', canonical: 'https://pipstine.vercel.app/methodology' },
+        { path: '/guide', heading: 'Position Sizing & Risk Management Guide', canonical: 'https://pipstine.vercel.app/guide' },
+        { path: '/about', heading: 'About Pipstine', canonical: 'https://pipstine.vercel.app/about' },
+        { path: '/contact', heading: 'Contact Pipstine', canonical: 'https://pipstine.vercel.app/contact' },
+        { path: '/privacy', heading: 'Privacy Policy & Cookie Disclosures', canonical: 'https://pipstine.vercel.app/privacy' },
+        { path: '/terms', heading: 'Terms of Use & Risk Disclaimer', canonical: 'https://pipstine.vercel.app/terms' },
+        { path: '/disclaimer', heading: 'Trading Risk Disclaimer', canonical: 'https://pipstine.vercel.app/disclaimer' },
       ]) {
         await page.goto(routeCheck.path);
         await expect(page.locator('h1')).toContainText(routeCheck.heading);
-        // Zero unconfigured/illegal placement containers on legal & guide pages
+        await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', routeCheck.canonical);
+        await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'index, follow');
         await expect(page.locator('[data-testid^="ad-unit-"]')).toHaveCount(0);
         await assertNoHorizontalScroll(page, `${routeCheck.path} on ${vp.name}`);
       }
     }
+
+    // 6. Verify 404 page renders explicit noindex rather than silent calculator fallback
+    await page.goto('/nonexistent-route-verification');
+    await expect(page.locator('h1')).toContainText('could not be found');
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
+
+    expect(consoleErrors).toEqual([]);
   });
 });
+
 

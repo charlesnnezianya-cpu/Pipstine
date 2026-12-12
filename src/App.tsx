@@ -2,23 +2,35 @@ import { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 're
 import {
   CircleHelp,
   Info,
+  Menu,
   Scale,
   Shield,
   X,
 } from 'lucide-react';
 import { BackgroundColorPicker } from './components/BackgroundColorPicker.tsx';
 import { ConsentBanner } from './components/ConsentBanner.tsx';
+import {
+  EducationalArticlePage,
+  EducationalResourcesHubPage,
+} from './components/EducationalResourcesPage.tsx';
 import { LotSizeCalculator } from './components/LotSizeCalculator.tsx';
 import { PipstineLogo } from './components/PipstineLogo.tsx';
 import {
   AboutPage,
-  AppRoute,
   CalculatorEditorialGuide,
   ContactPage,
+  DisclaimerPage,
+  MethodologyPage,
+  NotFoundPage,
   PrivacyPolicyPage,
   TermsPage,
   TradingGuidePage,
 } from './components/PublisherPages.tsx';
+import {
+  AppRoute,
+  applySeoForRoute,
+  parseRouteFromPath,
+} from './config/seo.ts';
 import {
   AdaptiveThemeTokens,
   applyBackgroundThemeToDocument,
@@ -32,42 +44,7 @@ import {
 } from './utils/consent.ts';
 
 export const APP_VERSION = 'v1.2.0-fintech.1';
-export const BUILD_IDENTIFIER = 'PIPSTINE-20261210-PRO.2';
-
-function parseRouteFromPath(pathname: string): AppRoute {
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  switch (clean) {
-    case '/guide':
-      return '/guide';
-    case '/about':
-      return '/about';
-    case '/privacy':
-      return '/privacy';
-    case '/terms':
-      return '/terms';
-    case '/contact':
-      return '/contact';
-    default:
-      return '/';
-  }
-}
-
-function getDocumentTitleForRoute(route: AppRoute): string {
-  switch (route) {
-    case '/guide':
-      return 'Risk & Position Sizing Guide — Pipstine';
-    case '/about':
-      return 'About Pipstine — Methodology & Transparency';
-    case '/privacy':
-      return 'Privacy Policy & Cookie Disclosures — Pipstine';
-    case '/terms':
-      return 'Terms of Use & Risk Disclaimer — Pipstine';
-    case '/contact':
-      return 'Contact — Pipstine';
-    default:
-      return 'Pipstine — Multi-Asset Position Sizing & Risk Calculator';
-  }
-}
+export const BUILD_IDENTIFIER = 'PIPSTINE-20261212-PRO.3';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -118,6 +95,7 @@ export default function App() {
       : '/'
   );
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showMobileNav, setShowMobileNav] = useState(false);
   const [showConsentModal, setShowConsentModal] = useState(false);
   const [consentState, setConsentState] = useState<PrivacyConsentState>(() =>
     loadConsentState()
@@ -134,6 +112,7 @@ export default function App() {
 
   const navigate = (nextRoute: AppRoute) => {
     setRoute(nextRoute);
+    setShowMobileNav(false);
     if (typeof window !== 'undefined') {
       if (window.location.pathname !== nextRoute) {
         window.history.pushState({ route: nextRoute }, '', nextRoute);
@@ -143,14 +122,13 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.title = getDocumentTitleForRoute(route);
-    }
+    applySeoForRoute(route);
   }, [route]);
 
   useEffect(() => {
     const onPopState = () => {
       setRoute(parseRouteFromPath(window.location.pathname));
+      setShowMobileNav(false);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -199,12 +177,30 @@ export default function App() {
     );
   };
 
-  const navItems: Array<{ label: string; route: AppRoute }> = [
+  const desktopNavItems: Array<{ label: string; route: AppRoute }> = [
     { label: 'Calculator', route: '/' },
-    { label: 'Risk Guide', route: '/guide' },
+    { label: 'Resources', route: '/resources' },
+    { label: 'Methodology', route: '/methodology' },
     { label: 'About', route: '/about' },
-    { label: 'Privacy', route: '/privacy' },
+    { label: 'Contact', route: '/contact' },
   ];
+
+  const footerNavItems: Array<{ label: string; route: AppRoute }> = [
+    { label: 'Calculator', route: '/' },
+    { label: 'Resources', route: '/resources' },
+    { label: 'Sizing Guide', route: '/guide' },
+    { label: 'Methodology', route: '/methodology' },
+    { label: 'About', route: '/about' },
+    { label: 'Contact', route: '/contact' },
+    { label: 'Privacy Policy', route: '/privacy' },
+    { label: 'Terms of Use', route: '/terms' },
+    { label: 'Risk Disclaimer', route: '/disclaimer' },
+  ];
+
+  const isResourceRoute = route === '/resources' || route.startsWith('/resources/');
+  const activeArticleSlug = route.startsWith('/resources/')
+    ? route.slice('/resources/'.length)
+    : null;
 
   return (
     <div className="min-h-screen text-[var(--pipstine-text-main)] flex flex-col print:bg-white print:text-slate-900">
@@ -232,10 +228,11 @@ export default function App() {
 
           <nav
             aria-label="Primary site navigation"
-            className="hidden md:flex items-center gap-6 text-xs font-medium text-[var(--pipstine-text-secondary)]"
+            className="hidden lg:flex items-center gap-5 text-xs font-medium text-[var(--pipstine-text-secondary)]"
           >
-            {navItems.map((item) => {
-              const active = route === item.route;
+            {desktopNavItems.map((item) => {
+              const active =
+                item.route === '/resources' ? isResourceRoute : route === item.route;
               return (
                 <a
                   key={item.route}
@@ -275,8 +272,58 @@ export default function App() {
               <CircleHelp className="h-4 w-4 text-[var(--pipstine-accent-text)]" aria-hidden="true" />
               <span className="hidden sm:inline">Help &amp; Guide</span>
             </button>
+
+            <button
+              type="button"
+              data-testid="mobile-nav-toggle"
+              aria-expanded={showMobileNav}
+              aria-controls="mobile-site-menu"
+              aria-label={showMobileNav ? 'Close navigation menu' : 'Open navigation menu'}
+              onClick={() => setShowMobileNav((v) => !v)}
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 bg-[var(--pipstine-control-bg)] hover:bg-[var(--pipstine-control-hover)] border border-[var(--pipstine-border)] rounded-lg text-[var(--pipstine-text-secondary)] hover:text-[var(--pipstine-text-main)] transition-colors cursor-pointer"
+            >
+              {showMobileNav ? (
+                <X className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Menu className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
           </div>
         </div>
+
+        {/* MOBILE / TABLET NAVIGATION DRAWER */}
+        {showMobileNav && (
+          <nav
+            id="mobile-site-menu"
+            aria-label="Mobile navigation"
+            className="lg:hidden border-t border-[var(--pipstine-border)] bg-[var(--pipstine-popover-bg)] px-4 py-3"
+          >
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              {footerNavItems.map((item) => {
+                const active =
+                  item.route === '/resources' ? isResourceRoute : route === item.route;
+                return (
+                  <a
+                    key={item.route}
+                    href={item.route}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate(item.route);
+                    }}
+                    aria-current={active ? 'page' : undefined}
+                    className={`py-2 px-3 rounded-lg border transition-colors whitespace-nowrap ${
+                      active
+                        ? 'border-[#2475F5]/60 text-[var(--pipstine-accent-text)] font-semibold bg-[#2475F5]/10'
+                        : 'border-[var(--pipstine-border)] text-[var(--pipstine-text-secondary)] hover:text-[var(--pipstine-text-main)]'
+                    }`}
+                  >
+                    {item.label}
+                  </a>
+                );
+              })}
+            </div>
+          </nav>
+        )}
       </header>
 
       {/* MAIN CONTENT */}
@@ -305,9 +352,19 @@ export default function App() {
           </>
         )}
 
+        {route === '/resources' && (
+          <EducationalResourcesHubPage onNavigate={navigate} />
+        )}
+
+        {activeArticleSlug && (
+          <EducationalArticlePage slug={activeArticleSlug} onNavigate={navigate} />
+        )}
+
         {route === '/guide' && (
           <TradingGuidePage consentState={consentState} onNavigate={navigate} />
         )}
+
+        {route === '/methodology' && <MethodologyPage onNavigate={navigate} />}
 
         {route === '/about' && <AboutPage onNavigate={navigate} />}
 
@@ -321,7 +378,11 @@ export default function App() {
 
         {route === '/terms' && <TermsPage onNavigate={navigate} />}
 
+        {route === '/disclaimer' && <DisclaimerPage onNavigate={navigate} />}
+
         {route === '/contact' && <ContactPage onNavigate={navigate} />}
+
+        {route === '/404' && <NotFoundPage onNavigate={navigate} />}
       </main>
 
       <ConsentBanner
@@ -346,16 +407,7 @@ export default function App() {
             </div>
 
             <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-              {(
-                [
-                  { label: 'Calculator', route: '/' },
-                  { label: 'Risk Guide', route: '/guide' },
-                  { label: 'About', route: '/about' },
-                  { label: 'Privacy Policy', route: '/privacy' },
-                  { label: 'Terms & Disclaimer', route: '/terms' },
-                  { label: 'Contact', route: '/contact' },
-                ] as const
-              ).map((link) => (
+              {footerNavItems.map((link) => (
                 <a
                   key={link.route}
                   href={link.route}
@@ -432,7 +484,7 @@ export default function App() {
                   <span>Strict Downward Volume Rounding</span>
                 </h3>
                 <p>
-                  Pipstine calculates the raw position size from your requested risk, then strictly floors (rounds downward) to your broker's volume increment (e.g. 0.01 lot step). We never round upward, ensuring your actual risk never exceeds your risk budget.
+                  Pipstine calculates the raw position size from your requested risk, then strictly floors (rounds downward) to your broker&apos;s volume increment (e.g. 0.01 lot step). We never round upward, ensuring your actual risk never exceeds your risk budget.
                 </p>
               </div>
 
@@ -455,7 +507,31 @@ export default function App() {
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[var(--pipstine-border)] flex justify-end">
+            <div className="pt-2 border-t border-[var(--pipstine-border)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-4 text-xs">
+                <a
+                  href="/methodology"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    closeHelpModal();
+                    navigate('/methodology');
+                  }}
+                  className="text-[var(--pipstine-accent-text)] hover:underline font-medium"
+                >
+                  Full Methodology
+                </a>
+                <a
+                  href="/resources"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    closeHelpModal();
+                    navigate('/resources');
+                  }}
+                  className="text-[var(--pipstine-text-secondary)] hover:text-[var(--pipstine-text-main)] hover:underline"
+                >
+                  Educational Guides
+                </a>
+              </div>
               <button
                 type="button"
                 onClick={closeHelpModal}
@@ -470,4 +546,3 @@ export default function App() {
     </div>
   );
 }
-

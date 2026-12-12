@@ -1,0 +1,8 @@
+User-agent: Mediapartners-Google
+Allow: /
+
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://pipstine.vercel.app/sitemap.xml

@@ -3700,7 +3700,168 @@ describe('Pipstine Multi-Asset Position Sizing & Specification Engine', () => {
       });
     });
   });
+
+  // -------------------------------------------------------------------------
+  // 18. EDUCATIONAL TUTORIAL MATH CONSISTENCY & TECHNICAL SEO INTEGRITY
+  // -------------------------------------------------------------------------
+  describe('Educational Tutorial Math Consistency & Route SEO Integrity', () => {
+    it('matches every worked example in educational tutorials against the live calculatePositionSizing engine', () => {
+      // Tutorial 1: EUR/USD on $5,000 USD, 1.5% risk, Entry 1.08500, SL 1.08250 -> 0.30 lots, $75.00
+      const tut1 = calculatePositionSizing(
+        makeInput({
+          accountBalance: '5000',
+          accountCurrency: 'USD',
+          instrumentId: 'EUR/USD',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08250',
+          riskPercent: '1.5',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(tut1.valid).toBe(true);
+      expect(tut1.output?.recommendedLots).toBe('0.30');
+      expect(tut1.output?.actualMonetaryRisk).toBe('75.00');
+
+      // Tutorial 2: USD/JPY on $10,000 USD, 1% risk, Entry 150.000, SL 149.500 -> 0.30 lots, $100.00
+      const tut2 = calculatePositionSizing(
+        makeInput({
+          accountBalance: '10000',
+          accountCurrency: 'USD',
+          instrumentId: 'USD/JPY',
+          entryPrice: '150.000',
+          stopLossPrice: '149.500',
+          riskPercent: '1',
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(tut2.valid).toBe(true);
+      expect(tut2.output?.recommendedLots).toBe('0.30');
+      expect(tut2.output?.actualMonetaryRisk).toBe('100.00');
+
+      // Tutorial 3: XAU/USD on €20,000 EUR, 1% risk, Entry 2650.00, SL 2642.00, USD->EUR 0.92 -> 0.27 lots, €198.72
+      const tut3 = calculatePositionSizing(
+        makeInput({
+          accountBalance: '20000',
+          accountCurrency: 'EUR',
+          category: 'metals',
+          instrumentId: 'XAU/USD',
+          entryPrice: '2650.00',
+          stopLossPrice: '2642.00',
+          riskPercent: '1',
+          quoteToAccountRate: {
+            fromCurrency: 'USD',
+            toCurrency: 'EUR',
+            rate: '0.92',
+            provider: 'Manual verification',
+            sourceMode: 'manual',
+            timestamp: NOW_ISO,
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(tut3.output?.recommendedLots).toBe('0.27');
+      expect(tut3.output?.actualMonetaryRisk).toBe('198.72');
+
+      // Tutorial 4: GER40 on $15,000 USD, 1% risk, Entry 20100.0, SL 20040.0, EUR->USD 1.08 -> 2.31 contracts, $149.69
+      const tut4 = calculatePositionSizing(
+        makeInput({
+          accountBalance: '15000',
+          accountCurrency: 'USD',
+          category: 'indices',
+          instrumentId: 'GER40',
+          entryPrice: '20100.0',
+          stopLossPrice: '20040.0',
+          riskPercent: '1',
+          quoteToAccountRate: {
+            fromCurrency: 'EUR',
+            toCurrency: 'USD',
+            rate: '1.08',
+            provider: 'Manual verification',
+            sourceMode: 'manual',
+            timestamp: NOW_ISO,
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(tut4.output?.recommendedLots).toBe('2.31');
+      expect(tut4.output?.actualMonetaryRisk).toBe('149.69');
+
+      // Tutorial 5: EUR/USD tight 10-pip SL with 12-tick additive spread + $7 commission -> 0.84 lots, $99.96
+      const tut5 = calculatePositionSizing(
+        makeInput({
+          accountBalance: '10000',
+          accountCurrency: 'USD',
+          instrumentId: 'EUR/USD',
+          entryPrice: '1.08500',
+          stopLossPrice: '1.08400',
+          riskPercent: '1',
+          tradingCosts: {
+            spreadTicks: '12',
+            spreadMode: 'additive_cost',
+            commissionPerLot: '7',
+            commissionCurrency: 'USD',
+            slippageTicks: '',
+          },
+        }),
+        undefined,
+        NOW_ISO
+      );
+      expect(tut5.valid).toBe(true);
+      expect(tut5.output?.recommendedLots).toBe('0.84');
+      expect(tut5.output?.estimatedLossAtStopLoss).toBe('84.00');
+      expect(tut5.output?.costs.spreadCostAccount).toBe('10.08');
+      expect(tut5.output?.costs.commissionCostAccount).toBe('5.88');
+      expect(tut5.output?.estimatedNetRiskAfterCosts).toBe('99.96');
+    });
+
+    it('resolves valid routes, flags unknown paths as 404 noindex, and keeps canonical SEO metadata unique', async () => {
+      const {
+        getAllIndexablePaths,
+        getSeoMetadataForRoute,
+        parseRouteFromPath,
+        SITE_ORIGIN,
+      } = await import('../src/config/seo.ts');
+      const { EDUCATIONAL_ARTICLES } = await import(
+        '../src/content/educationalResources.ts'
+      );
+
+      expect(parseRouteFromPath('/')).toBe('/');
+      expect(parseRouteFromPath('/resources/')).toBe('/resources');
+      expect(parseRouteFromPath('/methodology')).toBe('/methodology');
+      expect(parseRouteFromPath('/disclaimer')).toBe('/disclaimer');
+      expect(parseRouteFromPath('/resources/position-sizing-fundamentals')).toBe(
+        '/resources/position-sizing-fundamentals'
+      );
+      expect(parseRouteFromPath('/resources/non-existent-slug')).toBe('/404');
+      expect(parseRouteFromPath('/unknown-page')).toBe('/404');
+
+      const notFoundMeta = getSeoMetadataForRoute('/404');
+      expect(notFoundMeta.robots).toBe('noindex, nofollow');
+
+      const allPaths = getAllIndexablePaths();
+      expect(allPaths.length).toBe(9 + EDUCATIONAL_ARTICLES.length);
+
+      const titles = new Set<string>();
+      const descriptions = new Set<string>();
+      for (const route of allPaths) {
+        const meta = getSeoMetadataForRoute(route);
+        expect(meta.robots).toBe('index, follow');
+        expect(meta.canonicalUrl).toBe(
+          route === '/' ? `${SITE_ORIGIN}/` : `${SITE_ORIGIN}${route}`
+        );
+        expect(titles.has(meta.title)).toBe(false);
+        expect(descriptions.has(meta.description)).toBe(false);
+        titles.add(meta.title);
+        descriptions.add(meta.description);
+      }
+    });
+  });
 });
+
 
 
 

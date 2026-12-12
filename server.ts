@@ -4,6 +4,10 @@ import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
+  getAllIndexablePaths,
+  parseRouteFromPath,
+} from './src/config/seo.ts';
+import {
   getInstrumentMarketQuote,
   getMarketFxRate,
 } from './src/services/marketDataService.ts';
@@ -68,12 +72,12 @@ async function startServer() {
       (process.env.APP_URL && /^https?:\/\//i.test(process.env.APP_URL)
         ? process.env.APP_URL.replace(/\/+$/, '')
         : null) || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
-    const pages = ['/', '/guide', '/about', '/privacy', '/terms', '/contact'];
-    const lastmod = '2026-12-11';
+    const pages = getAllIndexablePaths();
+    const lastmod = '2026-12-12';
     const urls = pages
       .map(
         (p) =>
-          `  <url>\n    <loc>${origin}${p}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${p === '/' || p === '/guide' ? 'weekly' : 'monthly'}</changefreq>\n    <priority>${p === '/' ? '1.0' : p === '/guide' ? '0.9' : '0.6'}</priority>\n  </url>`
+          `  <url>\n    <loc>${origin}${p}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${p === '/' || p === '/resources' || p.startsWith('/resources/') ? 'weekly' : 'monthly'}</changefreq>\n    <priority>${p === '/' ? '1.0' : p === '/resources' || p === '/methodology' ? '0.9' : p.startsWith('/resources/') || p === '/guide' ? '0.8' : '0.6'}</priority>\n  </url>`
       )
       .join('\n');
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -182,8 +186,20 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.get('*', (req, res) => {
+      const parsed = parseRouteFromPath(req.path);
+      if (parsed === '/404') {
+        const notFoundFile = path.join(distDir, '404.html');
+        res
+          .status(404)
+          .sendFile(fs.existsSync(notFoundFile) ? notFoundFile : path.join(distDir, 'index.html'));
+        return;
+      }
+      const routeFile =
+        parsed === '/'
+          ? path.join(distDir, 'index.html')
+          : path.join(distDir, parsed.slice(1), 'index.html');
+      res.sendFile(fs.existsSync(routeFile) ? routeFile : path.join(distDir, 'index.html'));
     });
   }
 
